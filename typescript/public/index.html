@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Arth Trading Platform</title>
+<style>
+  :root {
+    --bg: #0b0f14; --panel: #131a22; --panel2: #0f151c;
+    --line: #1e2a36; --text: #d8e2ec; --muted: #7d92a6;
+    --ok: #2ecc8f; --warn: #f2c14e; --bad: #e4573d; --accent: #4d9fff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "SF Mono", "Menlo", "Consolas", monospace; font-size: 13px;
+  }
+  header {
+    display: flex; align-items: center; gap: 16px; padding: 12px 20px;
+    border-bottom: 1px solid var(--line); background: var(--panel2);
+  }
+  header h1 { font-size: 16px; margin: 0; letter-spacing: 1px; }
+  .badge { padding: 3px 10px; border-radius: 12px; font-weight: 600; font-size: 11px; }
+  .badge.open { background: #0b2b20; color: var(--ok); border: 1px solid var(--ok); }
+  .badge.closed { background: #2b130e; color: var(--bad); border: 1px solid var(--bad); }
+  .badge.kill { background: var(--bad); color: #fff; }
+  main { display: grid; grid-template-columns: 320px 1fr 1fr; gap: 14px; padding: 16px 20px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .card h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--muted); margin: 0 0 10px; }
+  .stat { display: flex; justify-content: space-between; padding: 4px 0; }
+  .stat .k { color: var(--muted); }
+  .pos { color: var(--ok); } .neg { color: var(--bad); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; }
+  .bar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; margin-top: 4px; }
+  .bar > span { display: block; height: 100%; }
+  .grid-2 { grid-column: span 1; }
+  footer { padding: 12px 20px; color: var(--muted); font-size: 11px; border-top: 1px solid var(--line); }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  canvas { width: 100%; height: 180px; display: block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ARTH&nbsp;TRADING&nbsp;PLATFORM</h1>
+  <span id="market" class="badge closed">FEED OFFLINE</span>
+  <span id="kill" class="badge kill" style="display:none">KILL SWITCH</span>
+  <span style="margin-left:auto; color:var(--muted)" id="wsstat">connecting…</span>
+</header>
+
+<main>
+  <section>
+    <div class="card">
+      <h2>Capital</h2>
+      <div class="stat"><span class="k">Capital</span><span id="capital">–</span></div>
+      <div class="stat"><span class="k">Available</span><span id="available">–</span></div>
+      <div class="stat"><span class="k">Exposure</span><span id="exposure">–</span></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>P&amp;L</h2>
+      <div class="stat"><span class="k">Today</span><span id="today">–</span></div>
+      <div class="stat"><span class="k">Gross</span><span id="gross">–</span></div>
+      <div class="stat"><span class="k">Costs</span><span id="costs">–</span></div>
+      <div class="stat"><span class="k">Tax provision</span><span id="tax">–</span></div>
+      <div class="stat"><span class="k"><b>Net after tax</b></span><span id="netat" class="pos">–</span></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Risk</h2>
+      <div class="stat"><span class="k">Daily loss</span><span id="dailyloss">–</span></div>
+      <div class="bar"><span id="dailylossbar"></span></div>
+      <div class="stat"><span class="k">Positions</span><span id="poscount">–</span></div>
+      <div class="stat"><span class="k">Exposure %</span><span id="exppct">–</span></div>
+      <div class="stat"><span class="k">Max drawdown</span><span id="mdd">–</span></div>
+      <div class="stat"><span class="k">Rejected orders</span><span id="rejected">–</span></div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <h2>Equity Curve</h2>
+      <canvas id="equity"></canvas>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Strategies</h2>
+      <table>
+        <thead><tr><th>Strategy</th><th>Status</th><th>Signals</th><th>Trades</th><th>P&amp;L</th></tr></thead>
+        <tbody id="strategies"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <div class="card">
+      <h2>Positions</h2>
+      <table>
+        <thead><tr><th>Symbol</th><th>Qty</th><th>Avg</th><th>Last</th><th>Realized</th></tr></thead>
+        <tbody id="positions"></tbody>
+      </table>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Recent Round Trips</h2>
+      <table>
+        <thead><tr><th>Symbol</th><th>Qty</th><th>Gross</th><th>Costs</th><th>Net</th></tr></thead>
+        <tbody id="roundtrips"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Every trade produces an accounting record. Strategy wins only when expected net edge clears costs + risk buffer.
+</footer>
+
+<script>
+const fmt = (v, sign = false) => {
+  const s = (sign && v > 0 ? "+" : "") + "₹" + v.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  return s;
+};
+const cls = (v) => (v >= 0 ? "pos" : "neg");
+
+function el(id) { return document.getElementById(id); }
+
+function render(d) {
+  const cols = (v) => (v >= 0 ? "var(--ok)" : "var(--bad)");
+  el("market").textContent = d.market_open ? "MARKET OPEN" : "MARKET CLOSED";
+  el("market").className = "badge " + (d.market_open ? "open" : "closed");
+  el("kill").style.display = d.kill_switch ? "inline-block" : "none";
+
+  el("capital").textContent = fmt(d.capital);
+  el("available").textContent = fmt(d.available);
+  el("exposure").textContent = fmt(d.exposure);
+  el("today").textContent = fmt(d.today_pnl, true); el("today").className = cls(d.today_pnl);
+  el("gross").textContent = fmt(d.gross_pnl, true); el("gross").className = cls(d.gross_pnl);
+  el("costs").textContent = fmt(d.trading_costs, true);
+  el("tax").textContent = fmt(d.tax_provision, true);
+  el("netat").textContent = fmt(d.net_after_tax, true); el("netat").className = cls(d.net_after_tax);
+
+  const dl = d.risk;
+  el("dailyloss").textContent = fmt(dl.daily_loss, true) + " / " + fmt(dl.daily_loss_limit);
+  const dlpct = dl.daily_loss_limit ? Math.min(100, (Math.abs(dl.daily_loss) / dl.daily_loss_limit) * 100) : 0;
+  el("dailylossbar").style.width = dlpct + "%";
+  el("dailylossbar").style.background = dlpct > 70 ? "var(--bad)" : "var(--ok)";
+  el("poscount").textContent = dl.positions_open + " / " + dl.positions_limit;
+  el("exppct").textContent = dl.exposure_pct.toFixed(1) + "%";
+  el("mdd").textContent = dl.max_drawdown_pct.toFixed(2) + "%";
+  el("rejected").textContent = dl.rejected_orders;
+
+  reStrat(d.strategies);
+  rePos(d.positions);
+  reRT(d.recent_roundtrips);
+  reEquity(d.equity_curve);
+}
+
+function reStrat(list) {
+  el("strategies").innerHTML = list.map((s) => {
+    const c = s.status === "ACTIVE" ? "var(--ok)" : s.status === "PAUSED" ? "var(--warn)" : "var(--bad)";
+    return `<tr><td>${s.name}</td><td style="color:${c}">${s.status}</td>`
+      + `<td>${s.signals}</td><td>${s.trades}</td>`
+      + `<td class="${cls(s.pnl)}">${fmt(s.pnl, true)}</td></tr>`;
+  }).join("");
+}
+function rePos(list) {
+  el("positions").innerHTML = list.map((p) =>
+    `<tr><td>${p.symbol}</td><td>${p.quantity}</td><td>${fmt(p.avg_price)}</td>`
+    + `<td>${fmt(p.last_price)}</td><td class="${cls(p.realized_pnl)}">${fmt(p.realized_pnl, true)}</td></tr>`
+  ).join("");
+}
+function reRT(list) {
+  el("roundtrips").innerHTML = list.map((t) =>
+    `<tr><td>${t.symbol}</td><td>${t.quantity}</td>`
+    + `<td class="${cls(t.gross)}">${fmt(t.gross, true)}</td>`
+    + `<td class="neg">${fmt(t.costs_total, true)}</td>`
+    + `<td class="${cls(t.net_after_tax)}">${fmt(t.net_after_tax, true)}</td></tr>`
+  ).join("");
+}
+function reEquity(curve) {
+  const cv = el("equity"), ctx = cv.getContext("2d");
+  const W = cv.width = cv.clientWidth * 2, H = cv.height = 176 * 2;
+  ctx.clearRect(0, 0, W, H);
+  if (!curve || curve.length < 2) return;
+  const vals = curve.map((c) => c.equity);
+  const mn = Math.min(...vals), mx = Math.max(...vals), rg = mx - mn || 1;
+  ctx.strokeStyle = "var(--accent)"; ctx.lineWidth = 2; ctx.beginPath();
+  curve.forEach((c, i) => {
+    const x = (i / (curve.length - 1)) * W;
+    const y = H - ((c.equity - mn) / rg) * (H - 20) - 10;
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  });
+  ctx.stroke();
+}
+
+let ws;
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => { el("wsstat").textContent = "live"; };
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === "snapshot") render(msg.data);
+  };
+  ws.onclose = () => { el("wsstat").textContent = "reconnecting…"; setTimeout(connect, 2000); };
+}
+connect();
+
+// initial fetch
+fetch("/snapshot").then((r) => r.json()).then(render).catch(() => {});
+</script>
+</body>
+</html>

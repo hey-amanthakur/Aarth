@@ -1,0 +1,20 @@
+{
+  "name": "arth-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Arth operations dashboard (control center)",
+  "scripts": {
+    "build": "tsc && cp -r public dist/public",
+    "start": "node dist/server.js",
+    "dev": "tsc -w & node dist/server.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.0"
+  }
+}
