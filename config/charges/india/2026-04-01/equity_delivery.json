@@ -1,0 +1,43 @@
+{
+  "$schema": "../charge-schema.json",
+  "charge_model_version": "IN-EQ-DELIVERY-2026-04-01",
+  "instrument": "EQUITY_DELIVERY",
+  "exchange": "NSE",
+  "effective_from": "2026-04-01",
+  "description": "NSE equity delivery charges. Values are illustrative and MUST be verified against the broker and SEBI/NSE publications before real deployment.",
+
+  "brokerage": {
+    "type": "percentage",
+    "percentage": 0.0,
+    "flat_paise": 0,
+    "description": "Delivery equity: 0% brokerage on Zerodha-type plans"
+  },
+
+  "stt": {
+    "buy": 0.001,
+    "sell": 0.001,
+    "description": "STT 0.1% on both sides for delivery equity"
+  },
+
+  "exchange_transaction": {
+    "percentage": 0.0000307,
+    "description": "NSE equity transaction charge 0.00307% of turnover"
+  },
+
+  "sebi_fee": {
+    "per_crore_paise": 1000,
+    "description": "SEBI turnover fee Rs 10 per crore of turnover"
+  },
+
+  "stamp_duty": {
+    "buy": 0.00015,
+    "sell": 0.0,
+    "description": "Stamp duty 0.015% on buy side turnover (delivery)"
+  },
+
+  "gst": {
+    "rate": 0.18,
+    "base": ["brokerage", "exchange_transaction", "sebi_fee"],
+    "description": "GST 18% on brokerage + exchange charges + SEBI fees"
+  }
+}

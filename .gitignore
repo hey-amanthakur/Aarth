@@ -1,0 +1,27 @@
+# build artifacts
+cpp/bin/
+*.o
+*.a
+*.dylib
+
+# data
+data/raw/*
+data/processed/*
+data/backtests/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!data/backtests/.gitkeep
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# node
+node_modules/
+dist/
+
+# misc
+.DS_Store
+/tmp/arth/

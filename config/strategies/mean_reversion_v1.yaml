@@ -1,0 +1,19 @@
+strategy:
+  name: mean_reversion_v1
+  version: 1
+  class: MeanReversionStrategy
+
+  instrument_class: EQUITY_INTRADAY
+  symbols: [RELIANCE, HDFCBANK, TCS, INFY, ICICIBANK, SBIN, ITC]
+
+  params:
+    window: 60             # rolling midpoint window (ticks)
+    z_entry: -2.0          # enter long when z-score drops below
+    z_exit: 0.0
+    z_stop: -4.0           # hard stop
+    max_position: 400
+    divergence: 0.0025     # min deviation from rolling mean to trade
+
+  risk:
+    max_position: 400
+    stop_loss: 0.20

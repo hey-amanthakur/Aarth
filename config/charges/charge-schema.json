@@ -1,0 +1,29 @@
+{
+  "$id": "arth-charge-config-schema",
+  "title": "Arth charge configuration",
+  "description": "Versioned, instrument-specific charge model consumed by the C++ cost engine. All rates are decimal fractions (0.0003 == 0.03%). Monetary fields other than 'flat_paise' are paise (1 rupee == 100 paise).",
+  "type": "object",
+  "required": ["instrument", "exchange", "effective_from", "brokerage", "stt", "exchange_transaction", "sebi_fee", "stamp_duty", "gst"],
+  "properties": {
+    "charge_model_version": { "type": "string" },
+    "instrument": {
+      "enum": ["EQUITY_INTRADAY", "EQUITY_DELIVERY", "EQUITY_FUTURES", "EQUITY_OPTIONS", "CURRENCY_FUTURES", "CURRENCY_OPTIONS", "COMMODITY_FUTURES"]
+    },
+    "exchange": { "enum": ["NSE", "BSE", "MCX"] },
+    "effective_from": { "type": "string", "format": "date" },
+    "brokerage": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["per_trade_min", "percentage", "flat", "none"] },
+        "percentage": { "type": "number" },
+        "flat_paise": { "type": "integer" }
+      }
+    },
+    "stt": { "buy": { "type": "number" }, "sell": { "type": "number" } },
+    "exchange_transaction": { "percentage": { "type": "number" } },
+    "sebi_fee": { "per_crore_paise": { "type": "integer" } },
+    "stamp_duty": { "buy": { "type": "number" }, "sell": { "type": "number" } },
+    "gst": { "rate": { "type": "number" }, "base": { "type": "array", "items": { "type": "string" } } }
+  }
+}

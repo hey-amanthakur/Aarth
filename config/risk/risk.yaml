@@ -1,0 +1,29 @@
+risk_engine:
+  version: 1
+
+  hard_limits:
+    max_daily_loss_paise: 100000        # Rs 1000/day - strategy stops when hit
+    max_total_positions: 20
+    max_position_per_symbol: 2000
+    max_order_size_shares: 5000
+    max_order_notional_paise: 5000000   # Rs 50,000 per order
+    max_notional_exposure_paise: 1000000 # Rs 10,000 total single-symbol exposure
+    max_strategy_exposure_pct: 45.0
+    max_symbol_exposure_pct: 30.0
+    max_orders_per_second: 20
+    max_drawdown_pct: 12.0
+
+  market_guard:
+    stale_data_timeout_ms: 1500
+    max_tick_jump_pct: 8.0             # reject absurd prints
+    volatility_limit_pct: 12.0         # intraday move that halts new entries
+    market_halt_symbols: []
+
+  kill_switch:
+    path: /tmp/arth/kill           # touching this file trips the kill switch
+    independent_via: [OMS, WATCHDOG]
+    auto_trip_on: [max_daily_loss, max_drawdown, stale_feed, process_unhealthy]
+
+  margin:
+    initial_margin_pct: 20
+    maintenance_margin_pct: 10

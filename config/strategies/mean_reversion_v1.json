@@ -1,0 +1,19 @@
+{
+  "strategy": {
+    "name": "mean_reversion_v1",
+    "version": 1,
+    "class": "MeanReversionStrategy",
+    "instrument_class": "EQUITY_INTRADAY",
+    "symbols": ["RELIANCE", "HDFCBANK", "TCS", "INFY", "ICICIBANK", "SBIN", "ITC"],
+    "params": {
+      "window": 60,
+      "z_entry": -2.0,
+      "z_exit": 0.0,
+      "z_stop": -4.0,
+      "divergence": 0.0025,
+      "max_position": 400,
+      "order_qty": 100,
+      "expected_reversion_bps": 6.0
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "strategy": {
+    "name": "orderbook_imbalance_v1",
+    "version": 1,
+    "class": "OrderBookImbalanceStrategy",
+    "instrument_class": "EQUITY_INTRADAY",
+    "symbols": ["RELIANCE", "HDFCBANK", "TCS", "INFY", "ICICIBANK", "SBIN", "ITC"],
+    "params": {
+      "imbalance_threshold": 0.65,
+      "max_spread_bps": 3.0,
+      "min_quote_liquidity": 100,
+      "max_position": 300,
+      "order_qty": 100,
+      "min_edge_bps": 1.5
+    }
+  }
+}

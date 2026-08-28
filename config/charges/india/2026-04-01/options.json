@@ -1,0 +1,43 @@
+{
+  "$schema": "../charge-schema.json",
+  "charge_model_version": "IN-OPTIONS-2026-04-01",
+  "instrument": "EQUITY_OPTIONS",
+  "exchange": "NSE",
+  "effective_from": "2026-04-01",
+  "description": "NSE equity index options charges (per SEBI 2025 framework, effective 2026-04-01). Values are illustrative and MUST be verified before real deployment.",
+
+  "brokerage": {
+    "type": "flat",
+    "percentage": 0.0,
+    "flat_paise": 2000,
+    "description": "Rs 20 per executed order (Zerodha-type plan)"
+  },
+
+  "stt": {
+    "buy": 0.0,
+    "sell": 0.001,
+    "description": "STT 0.1% on sell side (premium) for options"
+  },
+
+  "exchange_transaction": {
+    "percentage": 0.00035,
+    "description": "NSE option transaction charge 0.035% of premium turnover (illustrative post-2026 rate)"
+  },
+
+  "sebi_fee": {
+    "per_crore_paise": 1000,
+    "description": "SEBI turnover fee Rs 10 per crore of premium turnover"
+  },
+
+  "stamp_duty": {
+    "buy": 0.00003,
+    "sell": 0.0,
+    "description": "Stamp duty 0.003% on buy side (options)"
+  },
+
+  "gst": {
+    "rate": 0.18,
+    "base": ["brokerage", "exchange_transaction", "sebi_fee"],
+    "description": "GST 18% on brokerage + exchange charges + SEBI fees"
+  }
+}

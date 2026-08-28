@@ -1,0 +1,60 @@
+#include "arth/execution/broker.hpp"
+
+namespace arth {
+
+OrderManager::OrderManager(IBroker& broker, IOrderSink& sink, int max_retries)
+    : broker_(broker), sink_(sink), max_retries_(max_retries) {}
+
+bool OrderManager::submit(Order& order, FillCallback on_fill) {
+    order.id = next_id_order_++;
+    order.status = OrderStatus::NEW;
+    order.acknowledged_at_us = order.requested_at_us;
+    orders_[order.id] = order;
+    sink_.on_order_update(order);
+
+    auto attempt = [&](const Order& o, int try_no, FillCallback cb) -> bool {
+        IBroker::Ack ack = broker_.place(o, std::move(cb));
+        if (ack.accepted) return true;
+        return try_no < max_retries_ && (ack.reason == "timeout" || ack.reason == "reconnect" ||
+                                         ack.reason == "rate_limit");
+    };
+
+    for (int t = 0; t <= max_retries_; ++t) {
+        if (attempt(order, t, on_fill)) {
+            auto& stored = orders_[order.id];
+            if (stored.id != order.id) stored = order;
+            return true;
+        }
+    }
+
+    auto& stored = orders_[order.id];
+    stored.status = OrderStatus::REJECTED;
+    sink_.on_order_update(stored);
+    return false;
+}
+
+bool OrderManager::cancel(OrderId id) {
+    auto it = orders_.find(id);
+    if (it == orders_.end()) return false;
+    if (!it->second.is_active()) return false;
+    const bool ok = broker_.cancel(id);
+    if (ok) {
+        it->second.status = OrderStatus::CANCELLED;
+        sink_.on_order_update(it->second);
+    }
+    return ok;
+}
+
+const Order* OrderManager::find(OrderId id) const {
+    auto it = orders_.find(id);
+    return it == orders_.end() ? nullptr : &it->second;
+}
+
+std::vector<Order> OrderManager::orders() const {
+    std::vector<Order> out;
+    out.reserve(orders_.size());
+    for (const auto& [id, o] : orders_) out.push_back(o);
+    return out;
+}
+
+}  // namespace arth

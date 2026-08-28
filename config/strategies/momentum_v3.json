@@ -1,0 +1,19 @@
+{
+  "strategy": {
+    "name": "momentum_v3",
+    "version": 3,
+    "class": "MomentumStrategy",
+    "instrument_class": "EQUITY_INTRADAY",
+    "symbols": ["RELIANCE", "HDFCBANK", "TCS", "INFY", "ICICIBANK", "SBIN", "ITC"],
+    "params": {
+      "lookback": 40,
+      "entry_threshold": 0.73,
+      "exit_threshold": 0.31,
+      "max_position": 500,
+      "stop_loss": 0.15,
+      "stop_loss_paise": 1500,
+      "order_qty": 100,
+      "expected_exit_bps": 4.0
+    }
+  }
+}

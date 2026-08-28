@@ -1,0 +1,27 @@
+{
+  "exchange": "NSE",
+  "currency": "INR",
+  "tick_size_paise": 5,
+  "instruments": [
+    {"symbol": "RELIANCE",   "isin": "INE002A01018", "base_price_paise": 295100, "lot_size": 1},
+    {"symbol": "HDFCBANK",   "isin": "INE040A01034", "base_price_paise": 168200, "lot_size": 1},
+    {"symbol": "TCS",        "isin": "INE467B01029", "base_price_paise": 420500, "lot_size": 1},
+    {"symbol": "INFY",       "isin": "INE009A01021", "base_price_paise": 150300, "lot_size": 1},
+    {"symbol": "ICICIBANK",  "isin": "INE090A01021", "base_price_paise": 128100, "lot_size": 1},
+    {"symbol": "SBIN",       "isin": "INE062A01020", "base_price_paise":  84300, "lot_size": 1},
+    {"symbol": "ITC",        "isin": "INE154A01025", "base_price_paise":  46300, "lot_size": 1},
+    {"symbol": "BHARTIARTL", "isin": "INE397D01024", "base_price_paise": 165100, "lot_size": 1},
+    {"symbol": "LT",         "isin": "INE018A01030", "base_price_paise": 360500, "lot_size": 1},
+    {"symbol": "AXISBANK",   "isin": "INE238A01034", "base_price_paise": 119200, "lot_size": 1},
+    {"symbol": "KOTAKBANK",  "isin": "INE237A01028", "base_price_paise": 180100, "lot_size": 1},
+    {"symbol": "MARUTI",     "isin": "INE585B01010", "base_price_paise":1254100, "lot_size": 1},
+    {"symbol": "SUNPHARMA",  "isin": "INE044A01036", "base_price_paise": 178300, "lot_size": 1},
+    {"symbol": "TITAN",      "isin": "INE280A01028", "base_price_paise": 350200, "lot_size": 1},
+    {"symbol": "NTPC",       "isin": "INE733E01010", "base_price_paise":  36500, "lot_size": 1},
+    {"symbol": "TATASTEEL",  "isin": "INE081A01020", "base_price_paise":  16900, "lot_size": 1},
+    {"symbol": "WIPRO",      "isin": "INE075A01022", "base_price_paise":  54300, "lot_size": 1},
+    {"symbol": "ASIANPAINT", "isin": "INE021A01026", "base_price_paise": 290100, "lot_size": 1},
+    {"symbol": "HCLTECH",    "isin": "INE860A01027", "base_price_paise": 185100, "lot_size": 1},
+    {"symbol": "HINDALCO",   "isin": "INE038A01020", "base_price_paise":  68200, "lot_size": 1}
+  ]
+}
