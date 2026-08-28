@@ -1,0 +1,43 @@
+{
+  "$schema": "../../feeds-schema.json",
+  "description": "Unofficial live-quote sources for the paper-trading tier. ",
+  "description_note": "Endpoints are community-maintained and may change; update here (not in code) when they do. Every quote is normalized into the platform NDJSON contract (ts/sym/b/a/p/pq), paise-denominated. Use only for research — verify compliance before any live use.",
+  "interval_s": 3,
+  "sources": {
+    "NSE": {
+      "kind": "nse",
+      "bootstrap": "https://www.nseindia.com/",
+      "warm": "https://www.nseindia.com/api/equity-stockIndices?index=NIFTY%2050",
+      "quote": "https://www.nseindia.com/api/quote-equity",
+      "note": "requires Indian egress + browser-like session bootstrap"
+    },
+    "BSE": {
+      "kind": "bse",
+      "quote": "https://api.bseindia.com/BseIndiaAPI/api/getScripHeaderData/w",
+      "search": "https://api.bseindia.com/BseIndiaAPI/api/PeerSmartSearch/w",
+      "note": "verified reachable from non-India networks (2026-08)"
+    }
+  },
+  "bse_codes": {
+    "RELIANCE": 500325,
+    "TCS": 532540,
+    "HDFCBANK": 500180,
+    "INFY": 500209,
+    "ICICIBANK": 532174,
+    "SBIN": 500112,
+    "ITC": 500875,
+    "TATASTEEL": 500470,
+    "WIPRO": 507685,
+    "LT": 500510,
+    "KOTAKBANK": 500247,
+    "MARUTI": 532500,
+    "AXISBANK": 532215,
+    "HINDALCO": 500440,
+    "NTPC": 532555,
+    "SUNPHARMA": 524715,
+    "TITAN": 500114,
+    "ASIANPAINT": 500820,
+    "BHARTIARTL": 532454,
+    "HCLTECH": 532281
+  }
+}

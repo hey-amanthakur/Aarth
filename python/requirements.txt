@@ -1,0 +1,4 @@
+# Runtime dependencies for the research / paper / datafeed tiers.
+# Install into the venv:  python -m venv python/.venv && pip install -r python/requirements.txt
+requests>=2.31
+PyYAML>=6.0

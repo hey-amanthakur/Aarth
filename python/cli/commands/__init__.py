@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from . import (backtest, backup, build, config, dash, data, db, demo, doctor,
-               kill, paper, research, test, version)
+               kill, livefeed, paper, research, test, version)
 
 
 def all() -> list:
@@ -10,5 +10,5 @@ def all() -> list:
     then ops."""
     return [
         doctor, version, build, test, data, research, backtest,
-        paper, dash, kill, db, backup, config, demo,
+        paper, dash, livefeed, kill, db, backup, config, demo,
     ]

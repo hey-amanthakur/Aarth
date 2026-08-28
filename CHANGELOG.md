@@ -7,6 +7,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- `arth livefeed start|stop|status`: unofficial NSE/BSE live-quote tap that
+  normalizes real market quotes into the paper tier's NDJSON contract
+  (`ts/sym/b/a/p/pq`, integer paise, deduped, poll-throttled). Sources and the
+  BSE scripcode map live in `config/feeds/live.json`; BSE verified live end to
+  end (RELIANCE 1284.40, TCS 2344.00); NSE uses the community
+  `/api/quote-equity` session bootstrap and needs Indian egress. New
+  `python/datafeed/` package plus offline tests (`python/tests/test_datafeed.py`,
+  7 tests).
 - `arth` command-line facade (`bin/arth`) covering all platform use cases:
   `build`, `test`, `doctor`, `data generate|info`, `research`, `backtest`,
   `paper start|stop|status`, `dash start|stop|status`, `kill`, `db

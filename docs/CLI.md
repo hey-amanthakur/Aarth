@@ -63,6 +63,10 @@ arth
 │   ├── start        Dashboard server (WS :8787, REST :8788)
 │   ├── stop         Stop the dashboard server
 │   └── status       Dashboard liveness
+├── livefeed
+│   ├── start        Unofficial NSE/BSE quote tap → NDJSON (data/live/feed.ndjson)
+│   ├── stop         Stop a running livefeed
+│   └── status       Livefeed pid + feed line count
 ├── kill             Emergency stop: trip kill switch + stop processes
 ├── db
 │   ├── up           Start Postgres (docker compose up -d db)
@@ -209,6 +213,29 @@ TypeScript dashboard server.
 --daemon               background; pid tracked in typescript/.dash.pid
 ```
 
+### `arth livefeed start|stop|status`
+
+Unofficial live-quote tap for the paper tier (NO broker keys, NO exchange
+websockets — civic/community REST endpoints, poll-throttled). Normalizes every
+quote into the platform NDJSON contract (`ts/sym/b/a/p/pq`, integer paise) and
+appends to `data/live/feed.ndjson`; unchanged prices are deduped (a `# hb`
+heartbeat marks liveness). `arth paper start --data data/live/feed.ndjson`
+consumes it directly.
+
+```
+--exchanges NSE,BSE   default $ARTH_EXCHANGES or BSE
+--symbols A,B         default: momentum_v3 strategy symbol set
+--out PATH            dest feed (default data/live/feed.ndjson)
+--interval SECONDS    poll cadence (default config/feeds/live.json)
+--check               one poll per exchange, print, exit — no daemon
+--daemon              background; pid tracked in data/live/livefeed.pid
+```
+
+Endpoints and symbol→BSE-scripcode map live in `config/feeds/live.json`. The
+BSE source is verified reachable from non-India networks; NSE normally requires
+Indian egress (community API with a browser-like session bootstrap) and is
+unverifiable from this environment.
+
 ### `arth kill`
 
 Emergency stop. Wraps `scripts/emergency-kill.sh`: **first** writes
@@ -287,7 +314,7 @@ tiers: cpp 4113 checks · python 16 tests · typescript clean
 | Piece | File | Notes |
 |-------|------|-------|
 | Launcher | `bin/arth` | `argparse` tree; adds repo root + `python/` to `sys.path` |
-| Commands | `python/cli/commands/{build,test,doctor,data,research,backtest,paper,dash,kill,db,backup,config,demo,version}.py` | each ~1 subparler; reuse helpers |
+| Commands | `python/cli/commands/{build,test,doctor,data,research,backtest,paper,dash,livefeed,kill,db,backup,config,demo,version}.py` | each ~1 subparser; reuse helpers |
 | Helpers | `python/cli/util.py` | run subprocess with verbose/quiet, resolve env-override paths, exit-code mapping, pid files, json out |
 | Config validation | `python/cli/config_validate.py` | loads JSON/YAML (hand-rolled minimal YAML or reuse `pyyaml` **if venv exists**, else JSON-only with a warning) |
 | Tests | `python/tests/test_cli.py` | smoke: `--help`, `doctor`, `data info --json`, `backtest --help`, exit-code mapping, config validate |
@@ -310,7 +337,9 @@ in the tiers; the CLI is just a well-scoped facade.
 
 # ops
 ./bin/arth db up && ./bin/arth db init && ./bin/arth db status
-./bin/arth paper start --daemon
+./bin/arth livefeed start --exchanges BSE --symbols TCS,RELIANCE --check
+./bin/arth livefeed start --exchanges NSE,BSE --daemon
+./bin/arth paper start --data data/live/feed.ndjson
 ./bin/arth dash status
 ./bin/arth kill
 ./bin/arth backup

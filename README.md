@@ -140,7 +140,7 @@ cpp/            C++17 engine — cost model, accounting (pnl/portfolio/ledger),
                 simulator, CLI tools + market-data generator, and the test
                 suite (cpp/tools, cpp/tests)
 python/         Research & ops — cost-model mirror, metrics, paper engine,
-                paper ledger/strategy, dashboard snapshot writer
+                paper ledger/strategy, dashboard snapshot writer, live feed
 typescript/     Dashboard — WebSocket (:8787) + REST (:8788) server and UI
 config/         YAML (human spec) + JSON (machine) — charges, strategies, risk
 sql/            PostgreSQL accounting schema + seed (audit trail)
@@ -258,6 +258,9 @@ scripts/paper-trade.sh   # paper engine -> data/live/snapshot.json -> dashboard
 
 - **Paper engine** — `python/api/run_paper.py` replays a feed through the cost
   model, tracks positions and round-trips, and writes the live snapshot.
+- **Live feed (unofficial)** — `arth livefeed start --daemon` taps real
+  NSE/BSE quotes into `data/live/feed.ndjson` (no broker keys); feed it to the
+  paper tier with `arth paper start --data data/live/feed.ndjson`.
 - **Dashboard server** — WebSocket on `:8787`, REST on `:8788`. Open
   `http://localhost:8788/` for the control center: capital, exposure, P&L
   (gross / costs / net-after-tax), risk stats, equity curve, strategies,

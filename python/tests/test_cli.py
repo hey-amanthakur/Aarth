@@ -18,8 +18,8 @@ def run(*args, expect=0):
 def test_help_mentions_every_command():
     res = run("--help")
     for cmd in ("build", "test", "doctor", "data", "research", "backtest",
-                "paper", "dash", "kill", "db", "backup", "config", "demo",
-                "version"):
+                "paper", "dash", "livefeed", "kill", "db", "backup", "config",
+                "demo", "version"):
         assert cmd in res.stdout
 
 
@@ -84,6 +84,11 @@ def test_paper_status_flags():
 def test_dash_status_flags():
     res = run("dash", "status")
     assert "dashboard" in res.stdout
+
+
+def test_livefeed_status_json():
+    res = run("livefeed", "status", "--json")
+    assert "running" in res.stdout and "lines" in res.stdout
 
 
 def test_doctor_exits_zero_when_platform_present():
