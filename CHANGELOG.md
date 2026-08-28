@@ -7,10 +7,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
-- Nothing yet.
+- `arth` command-line facade (`bin/arth`) covering all platform use cases:
+  `build`, `test`, `doctor`, `data generate|info`, `research`, `backtest`,
+  `paper start|stop|status`, `dash start|stop|status`, `kill`, `db
+  up|init|psql|status|down`, `backup`, `config list|show|validate`, `demo`,
+  `version`. Zero new dependencies (Python stdlib); documented in
+  `docs/CLI.md`.
+- `config validate` performs structural checks (strategy class registered in
+  the C++ registry, charge fields finite/non-negative, risk shape).
+- C++ test runner accepts `-t <pattern>` to run a subset of tests.
+- CLI smoke tests: `python/tests/test_cli.py` (11 tests).
 
 ### Changed
-- Nothing yet.
+- `scripts/*.sh` are now thin shims delegating to `arth` (behavior preserved,
+  back-compat maintained).
 
 ### Fixed
 - Nothing yet.

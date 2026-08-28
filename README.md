@@ -319,6 +319,8 @@ All three tiers verified green before every release.
   execution path, money model, and design decisions.
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — prioritized future scope (live
   brokers, live feeds, DB persistence, strategy breadth, compliance).
+- [`docs/CLI.md`](docs/CLI.md) — the `arth` command-line facade design
+  (build / test / data / research / backtest / paper / dash / db / config).
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to build, test, and submit changes.
 - [`CHANGELOG.md`](CHANGELOG.md) — release history.
 - [`SECURITY.md`](SECURITY.md) — reporting vulnerabilities.

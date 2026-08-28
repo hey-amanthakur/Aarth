@@ -44,8 +44,13 @@ inline void expect(bool cond, const char* expr, const char* file, int line) {
     }
 }
 
-inline int run_all() {
+inline int run_all(const std::string& filter = "") {
+    int ran = 0;
     for (auto& t : registry()) {
+        if (!filter.empty() && t.name.find(filter) == std::string::npos) {
+            continue;
+        }
+        ++ran;
         const int before = failures();
         std::printf("[ RUN  ] %s\n", t.name.c_str());
         try {
@@ -60,7 +65,11 @@ inline int run_all() {
             std::printf("[FAILED] %s\n", t.name.c_str());
         }
     }
-    std::printf("\n%d checks, %d failures\n", checks(), failures());
+    std::printf("\n%d checks, %d failures", checks(), failures());
+    if (!filter.empty()) {
+        std::printf(" (%d tests matched '%s')", ran, filter.c_str());
+    }
+    std::printf("\n");
     return failures() == 0 ? 0 : 1;
 }
 

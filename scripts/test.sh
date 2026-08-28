@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run the full C++ unit + property test suite.
+# Back-compat shim -> arth test
 set -euo pipefail
-cd "$(dirname "$0")/../cpp"
-./bin/run_tests "$@"
+exec "$(cd "$(dirname "$0")/.." && pwd)/bin/arth" test "$@"
