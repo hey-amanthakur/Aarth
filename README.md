@@ -40,6 +40,7 @@ otherwise → **NO TRADE (REJECT)**
   - [Research: edge vs cost](#research-edge-vs-cost)
   - [Cost-aware backtest](#cost-aware-backtest)
   - [Paper trading & dashboard](#paper-trading--dashboard)
+  - [Live market feed](#live-market-feed)
   - [Accounting database](#accounting-database-postgresql)
 - [Operations scripts](#operations-scripts)
 - [Configuration](#configuration)
@@ -129,6 +130,10 @@ the TypeScript dashboard streams live over WebSocket.
   profit factor, trade-edge CI), walk-forward splits, and a per-symbol verdict.
 - **Paper trading + live dashboard**: replay a feed, track positions and
   round-trips, and stream the state to a control center UI.
+- **Live market feed**: `arth livefeed` polls unofficial NSE/BSE quote
+  endpoints (no broker keys) and normalizes them into the platform NDJSON
+  contract, so the paper tier can run on real market data — verified live on
+  BSE, and via the community NSE API for Indian egress.
 - **Auditable accounting DB**: Postgres schema with indexes on FIFO
   attribution, per-order/per-fill ledger trails, and time-bucketed P&L.
 
@@ -141,13 +146,17 @@ cpp/            C++17 engine — cost model, accounting (pnl/portfolio/ledger),
                 suite (cpp/tools, cpp/tests)
 python/         Research & ops — cost-model mirror, metrics, paper engine,
                 paper ledger/strategy, dashboard snapshot writer, live feed
+                (datafeed/: NSE/BSE quote tap -> NDJSON)
 typescript/     Dashboard — WebSocket (:8787) + REST (:8788) server and UI
-config/         YAML (human spec) + JSON (machine) — charges, strategies, risk
+bin/            `arth` — the platform command-line facade (build / test / data /
+                research / backtest / paper / livefeed / dash / db / ...)
+config/         YAML (human spec) + JSON (machine) — charges, strategies, risk,
+                live feed sources
 sql/            PostgreSQL accounting schema + seed (audit trail)
-scripts/        build / test / backtest / paper-trade / emergency-kill /
-                backup / gen-data
+scripts/        thin shims delegating to `arth` (build / test / backtest /
+                paper-trade / emergency-kill / backup / gen-data)
 docker/         Postgres accounting DB (docker-compose) + platform image
-data/           raw feeds, backtest artifacts, live paper snapshot
+data/           raw feeds, backtest artifacts, live paper snapshot, live feed
 docs/           architecture and deep-dive documentation
 ```
 
@@ -164,24 +173,24 @@ docs/           architecture and deep-dive documentation
 ## Quickstart
 
 ```bash
-# 1. Build and verify the C++ core (compiles engine, tools, tests)
-./scripts/build.sh
-./scripts/test.sh            # 4113 unit + property checks, 0 failures
+# 1. Build and verify the full platform (C++ core, Python, TypeScript)
+./bin/arth build
+./bin/arth test                # C++ 4113 checks / 0 failures + Python tests + tsc
 
 # 2. Generate a synthetic market feed
-./scripts/gen-data.sh data/raw/market.ndjson
+./bin/arth data generate --ticks 3000 --days 3 --seed 7 --out data/raw/market.ndjson
 
 # 3. Research: does the edge clear costs?
-python/.venv/bin/python python/research/run_research.py \
-  --data data/raw/market.ndjson \
-  --charges config/charges/india/2026-04-01/equity_intraday.json \
-  --symbols RELIANCE HDFCBANK TCS INFY
+./bin/arth research --data data/raw/market.ndjson
 
 # 4. Cost-aware backtest
-./scripts/backtest.sh
+./bin/arth backtest --data data/raw/market.ndjson
 
 # 5. Paper trade + live dashboard
-./scripts/paper-trade.sh     # open http://localhost:8788/
+./bin/arth paper start --daemon   # open http://localhost:8788/
+
+# 6. Optional — run the paper tier on real quotes
+./bin/arth livefeed start --exchanges BSE --symbols TCS,RELIANCE --check
 ```
 
 ---
@@ -256,15 +265,34 @@ valid, expected outcome, not an error).
 scripts/paper-trade.sh   # paper engine -> data/live/snapshot.json -> dashboard
 ```
 
-- **Paper engine** — `python/api/run_paper.py` replays a feed through the cost
-  model, tracks positions and round-trips, and writes the live snapshot.
-- **Live feed (unofficial)** — `arth livefeed start --daemon` taps real
-  NSE/BSE quotes into `data/live/feed.ndjson` (no broker keys); feed it to the
-  paper tier with `arth paper start --data data/live/feed.ndjson`.
+- **Paper engine** — `python/api/run_paper.py` replays a feed (synthetic or the
+  live feed below) through the cost model, tracks positions and round-trips,
+  and writes the live snapshot.
 - **Dashboard server** — WebSocket on `:8787`, REST on `:8788`. Open
   `http://localhost:8788/` for the control center: capital, exposure, P&L
   (gross / costs / net-after-tax), risk stats, equity curve, strategies,
   positions, recent fills, and round-trips.
+
+### Live market feed
+
+Unofficial NSE/BSE quote tap (no broker keys, no exchange websocket feeds):
+
+```bash
+./bin/arth livefeed start --exchanges BSE --symbols TCS,RELIANCE --check   # one live poll
+./bin/arth livefeed start --exchanges NSE,BSE --daemon                      # stream -> data/live/feed.ndjson
+./bin/arth paper start --data data/live/feed.ndjson                         # paper engine on real quotes
+```
+
+Every quote is normalized into the platform NDJSON contract
+(`ts` / `sym` / `b` / `a` / `p` / `pq`, integer paise) and deduped, so the
+paper tier and dashboard treat it exactly like a synthetic feed. BSE exposes
+LTP/OHLC only — the tap emits a synthetic mid-book at the print so the engine's
+price fallback stays well-defined. Sources and the BSE scripcode map live in
+`config/feeds/live.json`.
+
+> **Network note:** the BSE endpoint is verified reachable from non-India
+> networks; NSE (`api.nseindia.com`/`www.nseindia.com`) blocks foreign egress
+> and normally requires running from India or a VPN.
 
 ### Accounting database (PostgreSQL)
 
@@ -296,6 +324,10 @@ paise. The seed demonstrates a round trip whose gross **+₹300** is wiped by
 > `/tmp/arth/kill`, which the risk engine polls before approving any order, so
 > a running engine refuses new business *before* processes are killed.
 
+> **Arth vs scripts:** `bin/arth` is the primary entry point — every script
+> above is a thin shim that delegates to it (`arth build`, `arth paper`,
+> `arth livefeed`, `arth db`, …). Scripts are kept for back-compatibility.
+
 ## Configuration
 
 | Path | Contents |
@@ -310,8 +342,9 @@ The SEBI compliance layer (effective 2026-04-01) is fully configurable.
 
 | Tier | Command | Coverage |
 |------|---------|----------|
+| Full platform | `./bin/arth test` | runs all three tiers below |
 | C++ unit + property | `scripts/test.sh` | 4113 checks: money arithmetic, cost model, PnL, portfolio, round-trip ledger, trade gate, risk, order manager retries, market guard, strategies, matching engine, simulator |
-| Python | `cd python && .venv/bin/python -m pytest -q` | 16 tests: paper ledger/engine/strategy, metrics |
+| Python | `cd python && .venv/bin/python -m pytest -q` | 34 tests: paper ledger/engine/strategy, metrics, CLI smoke, datafeed normalization |
 | TypeScript | `cd typescript && npm run typecheck` | type check + dashboard normalization |
 
 All three tiers verified green before every release.
@@ -323,7 +356,8 @@ All three tiers verified green before every release.
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — prioritized future scope (live
   brokers, live feeds, DB persistence, strategy breadth, compliance).
 - [`docs/CLI.md`](docs/CLI.md) — the `arth` command-line facade design
-  (build / test / data / research / backtest / paper / dash / db / config).
+  (build / test / data / research / backtest / paper / livefeed / dash /
+  db / config).
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to build, test, and submit changes.
 - [`CHANGELOG.md`](CHANGELOG.md) — release history.
 - [`SECURITY.md`](SECURITY.md) — reporting vulnerabilities.

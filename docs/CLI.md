@@ -287,7 +287,7 @@ Runs `run_demo.sh` in one step and prints the verdict table at the end.
 
 ```
 arth 0.4.0  (commit ac94793, main)
-tiers: cpp 4113 checks · python 16 tests · typescript clean
+tiers: cpp 4113 checks · python 34 tests · typescript clean
 ```
 
 ---
