@@ -1,5 +1,6 @@
 #pragma once
 
+#include "arth/strategy/position_tracker.hpp"
 #include "arth/strategy/strategy.hpp"
 
 #include <deque>
@@ -23,8 +24,6 @@ public:
 private:
     struct SymState {
         std::deque<Money> mids;
-        int64_t position = 0;
-        Money entry = 0;
     };
     double fraction_up(const SymState& s) const;
     SymState& state(const std::string& symbol);
@@ -32,6 +31,7 @@ private:
     StrategyConfig cfg_;
     std::string name_;
     std::unordered_map<std::string, SymState> states_;
+    PositionTracker tracker_;
     int signals_ = 0;
     int exits_ = 0;
 };

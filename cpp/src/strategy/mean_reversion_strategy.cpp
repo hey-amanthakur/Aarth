@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <utility>
 
 namespace arth {
 
@@ -46,17 +48,11 @@ void MeanReversionStrategy::onMarketEvent(const MarketEvent& event, IExecution& 
 
     const double z = zscore(st, mid);
 
-    if (st.position > 0) {
-        if (z >= z_exit) {
+    if (tracker_.quantity(sym) > 0) {
+        if (z >= z_exit || z <= z_stop) {
             Order o;
             o.symbol = sym; o.strategy = name_; o.side = Side::SELL;
-            o.type = OrderType::MARKET; o.quantity = st.position;
-            o.requested_at_us = event.snapshot.timestamp_us;
-            exec.submit(o, mid);
-        } else if (z <= z_stop) {
-            Order o;
-            o.symbol = sym; o.strategy = name_; o.side = Side::SELL;
-            o.type = OrderType::MARKET; o.quantity = st.position;
+            o.type = OrderType::MARKET; o.quantity = tracker_.quantity(sym);
             o.requested_at_us = event.snapshot.timestamp_us;
             exec.submit(o, mid);
         }
@@ -81,22 +77,28 @@ void MeanReversionStrategy::onMarketEvent(const MarketEvent& event, IExecution& 
 }
 
 void MeanReversionStrategy::onFill(const Fill& fill) {
-    SymState& st = state(fill.symbol);
-    if (fill.side == Side::BUY) {
-        if (st.position == 0) st.entry = fill.price_paise;
-        st.position += fill.quantity;
-    } else {
-        st.position -= fill.quantity;
-        if (st.position <= 0) st.entry = 0;
-    }
+    tracker_.on_fill(fill);
 }
 
 void MeanReversionStrategy::reset() {
     states_.clear();
+    tracker_.reset();
 }
 
 json MeanReversionStrategy::stats() const {
     return {{"symbols", states_.size()}};
 }
+
+namespace {
+struct Registrar {
+    Registrar() {
+        StrategyRegistry::instance().register_class(
+            "MeanReversionStrategy",
+            [](const StrategyConfig& cfg) -> std::unique_ptr<IStrategy> {
+                return std::make_unique<MeanReversionStrategy>(cfg);
+            });
+    }
+} registrar;
+}  // namespace
 
 }  // namespace arth

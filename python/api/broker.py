@@ -5,11 +5,10 @@ path can share strategy/risk code. They are NOT on the latency-critical path.
 """
 from __future__ import annotations
 
-import itertools
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, Protocol, runtime_checkable
 
 SideBuy = "BUY"
 SideSell = "SELL"
@@ -45,14 +44,34 @@ class Fill:
 FillCallback = Callable[[Fill], None]
 
 
+# Venue abstraction (DIP/ISP): the paper engine depends on this narrow interface
+# so the execution venue (mock/paper/live/compiled-C++) can be swapped without
+# touching strategy or accounting code.
+@runtime_checkable
+class IBroker(Protocol):
+    def on_fill(self, cb: FillCallback) -> None: ...
+    def set_price(self, symbol: str, price_paise: int) -> None: ...
+    def place(self, order: Order) -> bool: ...
+    def cancel(self, order_id: str) -> bool: ...
+
+
+# Latency/behaviour profile. Kept separate from venue behaviour (SRP): a venue
+# consumes a profile; it does not define what latency means.
+@dataclass(frozen=True)
+class LatencyProfile:
+    base_latency_us: int = 1500
+    jitter_us: int = 500
+    seed: int = 42
+    fill_probability: float = 0.95
+
+
 class MockBroker:
     """Deterministic paper broker with configurable latency and fill behaviour."""
 
     def __init__(self, base_latency_us: int = 1500, jitter_us: int = 500,
                  seed: int = 42, fill_probability: float = 0.95):
-        self.base_latency_us = base_latency_us
-        self.jitter_us = jitter_us
-        self.fill_probability = fill_probability
+        self.profile = LatencyProfile(base_latency_us, jitter_us, seed,
+                                      fill_probability)
         self._seq = 0
         self._latest_price_paise: dict[str, int] = {}
         self.callbacks: list[FillCallback] = []

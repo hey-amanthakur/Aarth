@@ -1,5 +1,5 @@
 CXX      := clang++
-CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -Iinclude -Ithird_party -Itests/unit
+CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -MMD -MP -Iinclude -Ithird_party -Itests/unit
 LDFLAGS  :=
 
 SRC := \
@@ -13,8 +13,12 @@ SRC := \
 	src/strategy/orderbook_imbalance_strategy.cpp \
 	src/execution/order_manager.cpp \
 	src/execution/gateway.cpp \
+	src/market/market_data_feed.cpp \
+	src/backtest/market_loader.cpp \
 	src/backtest/matching_engine.cpp \
-	src/backtest/simulator.cpp
+	src/backtest/round_trip_ledger.cpp \
+	src/backtest/simulator.cpp \
+	src/backtest/verdict_decider.cpp
 
 OBJ := $(SRC:.cpp=.o)
 
@@ -35,6 +39,9 @@ tools: all
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
+-include $(OBJ:.o=.d)
+-include $(wildcard tests/*.d) $(wildcard tests/unit/*.d) $(wildcard tests/property/*.d)
+
 bin/backtest: tools/backtest_cli.cpp $(OBJ)
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) tools/backtest_cli.cpp $(OBJ) $(LDFLAGS) -o $@
@@ -54,3 +61,5 @@ clean:
 	rm -rf bin src/**/*.o tests/*.o
 	find src -name '*.o' -delete
 	find tests -name '*.o' -delete
+	find src -name '*.d' -delete
+	find tests -name '*.d' -delete

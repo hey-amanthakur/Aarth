@@ -1,7 +1,6 @@
 // Domain types shared between API and dashboard state.
 
 export type Side = "BUY" | "SELL";
-export type OrderStatus = "PENDING" | "NEW" | "PARTIALLY_FILLED" | "FILLED" | "CANCELLED" | "REJECTED";
 
 export interface Position {
   symbol: string;
@@ -9,21 +8,6 @@ export interface Position {
   avg_price: number;         // rupees
   realized_pnl: number;      // rupees
   last_price: number;
-}
-
-export interface Order {
-  id: number;
-  symbol: string;
-  strategy: string;
-  side: Side;
-  type: string;
-  quantity: number;
-  limit_price?: number;
-  status: OrderStatus;
-  filled_qty: number;
-  expected_edge?: number;
-  requested_at: string;
-  acknowledged_at?: string;
 }
 
 export interface Fill {

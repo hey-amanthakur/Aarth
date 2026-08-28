@@ -5,25 +5,46 @@ namespace arth {
 OrderManager::OrderManager(IBroker& broker, IOrderSink& sink, int max_retries)
     : broker_(broker), sink_(sink), max_retries_(max_retries) {}
 
-bool OrderManager::submit(Order& order, FillCallback on_fill) {
+namespace {
+// Outcome of a single submission attempt to the venue.
+enum class Attempt { ACCEPTED, RETRYABLE, REJECTED };
+}
+
+bool OrderManager::submit(Order& order) {
     order.id = next_id_order_++;
     order.status = OrderStatus::NEW;
     order.acknowledged_at_us = order.requested_at_us;
     orders_[order.id] = order;
     sink_.on_order_update(order);
 
-    auto attempt = [&](const Order& o, int try_no, FillCallback cb) -> bool {
-        IBroker::Ack ack = broker_.place(o, std::move(cb));
-        if (ack.accepted) return true;
-        return try_no < max_retries_ && (ack.reason == "timeout" || ack.reason == "reconnect" ||
-                                         ack.reason == "rate_limit");
+    auto attempt = [&](const Order& o) -> Attempt {
+        IBroker::Ack ack = broker_.place(o);
+        if (ack.accepted) return Attempt::ACCEPTED;
+        // Only transient venue conditions justify another submission. Any
+        // other reason is a final rejection that must never duplicate the
+        // order on the wire.
+        if (ack.reason == "timeout" || ack.reason == "reconnect" ||
+            ack.reason == "rate_limit") {
+            return Attempt::RETRYABLE;
+        }
+        return Attempt::REJECTED;
     };
 
     for (int t = 0; t <= max_retries_; ++t) {
-        if (attempt(order, t, on_fill)) {
-            auto& stored = orders_[order.id];
-            if (stored.id != order.id) stored = order;
-            return true;
+        switch (attempt(order)) {
+            case Attempt::ACCEPTED: {
+                auto& stored = orders_[order.id];
+                if (stored.id != order.id) stored = order;
+                return true;
+            }
+            case Attempt::RETRYABLE:
+                break;  // transient venue issue: try again
+            case Attempt::REJECTED: {
+                auto& stored = orders_[order.id];
+                stored.status = OrderStatus::REJECTED;
+                sink_.on_order_update(stored);
+                return false;
+            }
         }
     }
 

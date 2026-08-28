@@ -75,7 +75,26 @@ public:
 };
 
 // Factory + registry so strategies are discovered by class name from config.
-using StrategyFactoryPtr = std::unique_ptr<IStrategy> (*)(const StrategyConfig&);
+// Concrete strategies self-register at static-init time, so extending the
+// platform with a new strategy never requires editing this central header
+// (OCP). The registry owns the class-name -> constructor mapping.
+class StrategyRegistry {
+public:
+    using Factory = std::unique_ptr<IStrategy> (*)(const StrategyConfig&);
+
+    static StrategyRegistry& instance();
+    StrategyRegistry(const StrategyRegistry&) = delete;
+    StrategyRegistry& operator=(const StrategyRegistry&) = delete;
+
+    void register_class(const std::string& clazz, Factory factory);
+    std::unique_ptr<IStrategy> create(const StrategyConfig& cfg) const;
+
+private:
+    StrategyRegistry() = default;
+    std::unordered_map<std::string, Factory> makers_;
+};
+
+// Convenience for call sites that build one strategy from a config.
 std::unique_ptr<IStrategy> make_strategy(const StrategyConfig& cfg);
 
 }  // namespace arth

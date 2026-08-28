@@ -24,10 +24,6 @@ struct RoundTripPnl {
     Money total_costs_paise() const {
         return entry_costs.total_paise() + exit_costs.total_paise();
     }
-    Money attributable_costs_paise() const {
-        // Entry+exit costs; slippage embedded in gross is reported separately.
-        return total_costs_paise();
-    }
     Money net_pnl_paise() const {
         return gross_pnl_paise - entry_costs.total_paise() - exit_costs.total_paise();
     }

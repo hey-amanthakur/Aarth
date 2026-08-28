@@ -13,6 +13,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <memory>
+
 using namespace arth;
 using nlohmann::json;
 
@@ -35,7 +37,7 @@ ChargeConfig zero_cost_config() {
 
 // Stub venue/sink for OrderManager tests.
 struct NullBroker : IBroker {
-    Ack place(const Order&, FillCallback) override { return {true, "", 0}; }
+    Ack place(const Order&) override { return {true, "", 0}; }
     bool cancel(OrderId) override { return true; }
     std::string name() const override { return "null"; }
 };
@@ -43,6 +45,34 @@ struct NullSink : IOrderSink {
     int updates = 0;
     void on_fill(const Fill&) override {}
     void on_order_update(const Order&) override { ++updates; }
+};
+// Venue that always rejects with a final (non-transient) reason.
+struct RejectAlwaysBroker : IBroker {
+    int places = 0;
+    Ack place(const Order&) override {
+        ++places;
+        return {false, "insufficient margin", 0};
+    }
+    bool cancel(OrderId) override { return true; }
+    std::string name() const override { return "reject"; }
+};
+// Venue that times out twice, then accepts.
+struct FlakyBroker : IBroker {
+    int places = 0;
+    Ack place(const Order&) override {
+        ++places;
+        if (places <= 2) return {false, "timeout", 0};
+        return {true, "", 7};
+    }
+    bool cancel(OrderId) override { return true; }
+    std::string name() const override { return "flaky"; }
+};
+// Guard injected into the risk engine; always rejects (DIP proof).
+struct RejectAllGuard : IMarketGuard {
+    Verdict approve(const std::string&, Money, int64_t,
+                    const MarketStateSnapshot&) const override {
+        return {false, "injected-reject"};
+    }
 };
 
 }  // namespace
@@ -84,6 +114,59 @@ TEST(risk_enforces_notional_for_market_order) {
     // A small notional passes the notional gate.
     RiskEngine::Verdict v2 = risk.approve_new_order(mo, pf, mkt, 100 * 5, 0, 0);
     EXPECT(v2.approved);
+}
+
+// ---------------------------------------------------------------------------
+// risk: injected IMarketGuard is honored (DIP) instead of a hard-coded guard
+// ---------------------------------------------------------------------------
+TEST(risk_engine_uses_injected_market_guard) {
+    RiskLimits l;
+    RiskEngine risk(l, rupees(1'000'000), std::make_unique<RejectAllGuard>());
+    MarketStateSnapshot mkt;
+    auto v = risk.approve_market("S", 10000, 1, mkt);
+    EXPECT(!v.approved);
+    EXPECT(v.reason == "injected-reject");
+}
+
+// ---------------------------------------------------------------------------
+// risk: max_symbol_exposure_paise (absolute) is now enforced
+// ---------------------------------------------------------------------------
+TEST(risk_enforces_symbol_exposure_paise) {
+    RiskLimits l;
+    l.max_symbol_exposure_paise = 100'000;  // Rs 1,000
+    l.max_order_notional_paise = 0;         // isolate the symbol-exposure gate
+    RiskEngine risk(l, rupees(1'000'000));
+    Portfolio pf;
+    MarketStateSnapshot mkt;
+
+    Order o;
+    o.symbol = "S"; o.strategy = "s"; o.side = Side::BUY;
+    o.quantity = 100; o.limit_price_paise = 2'000;  // notional 200,000 paise
+    EXPECT(!risk.approve_new_order(o, pf, mkt, 100 * 2'000, 0, 0).approved);
+
+    // A notional within the cap is approved.
+    EXPECT(risk.approve_new_order(o, pf, mkt, 100 * 500, 0, 0).approved);
+}
+
+// ---------------------------------------------------------------------------
+// risk: orders-per-second throttle uses a sliding one-second window
+// ---------------------------------------------------------------------------
+TEST(risk_throttles_orders_per_second) {
+    RiskLimits l;
+    l.max_orders_per_second = 2;
+    RiskEngine risk(l, rupees(1'000'000));
+    Portfolio pf;
+    MarketStateSnapshot mkt;
+    Order o;
+    o.symbol = "S"; o.strategy = "s"; o.side = Side::BUY;
+    o.quantity = 1; o.limit_price_paise = 10'000;
+
+    EXPECT(risk.approve_new_order(o, pf, mkt, 10'000, 0, 0, 1'500'000).approved);
+    EXPECT(risk.approve_new_order(o, pf, mkt, 10'000, 0, 0, 1'800'000).approved);
+    // Third order inside the same second -> throttled.
+    EXPECT(!risk.approve_new_order(o, pf, mkt, 10'000, 0, 0, 1'900'000).approved);
+    // Window slides: after >1 s the budget frees up.
+    EXPECT(risk.approve_new_order(o, pf, mkt, 10'000, 0, 0, 3'500'000).approved);
 }
 
 // ---------------------------------------------------------------------------
@@ -155,7 +238,7 @@ TEST(order_manager_tracks_fills_on_stored_order) {
     Order o;
     o.symbol = "S"; o.strategy = "s"; o.side = Side::BUY;
     o.quantity = 50; o.limit_price_paise = 10000;
-    EXPECT(oms.submit(o, nullptr));
+    EXPECT(oms.submit(o));
 
     Fill f;
     f.order_id = o.id; f.symbol = "S"; f.strategy = "s";
@@ -177,6 +260,39 @@ TEST(order_manager_tracks_fills_on_stored_order) {
     EXPECT(!done->is_active());
 }
 
+// A final (non-transient) venue rejection must never be re-submitted on the
+// wire: the old retry logic conflated "retryable" with "rejected" and
+// duplicated the order up to max_retries extra times.
+TEST(order_manager_does_not_retry_final_rejection) {
+    RejectAlwaysBroker broker;
+    NullSink sink;
+    OrderManager oms(broker, sink, 3);
+
+    Order o;
+    o.symbol = "S"; o.strategy = "s"; o.side = Side::BUY;
+    o.quantity = 10; o.limit_price_paise = 10000;
+    EXPECT(!oms.submit(o));
+    EXPECT(broker.places == 1);
+    const Order* stored = oms.find(o.id);
+    EXPECT(stored != nullptr && stored->status == OrderStatus::REJECTED);
+}
+
+// Transient venue conditions (timeout) are retried up to max_retries, then
+// accepted once the venue recovers.
+TEST(order_manager_retries_transient_then_accepts) {
+    FlakyBroker broker;
+    NullSink sink;
+    OrderManager oms(broker, sink, 3);
+
+    Order o;
+    o.symbol = "S"; o.strategy = "s"; o.side = Side::BUY;
+    o.quantity = 10; o.limit_price_paise = 10000;
+    EXPECT(oms.submit(o));
+    EXPECT(broker.places == 3);   // 2 timeouts + 1 accepted
+    const Order* stored = oms.find(o.id);
+    EXPECT(stored != nullptr && stored->status == OrderStatus::NEW);
+}
+
 // ---------------------------------------------------------------------------
 // trade gate: tax is provisioned on the exact (unrounded) net, not a rounded base
 // ---------------------------------------------------------------------------
@@ -195,4 +311,44 @@ TEST(trade_gate_tax_provides_on_unrounded_net) {
     // (The old code rounded the base first: llround(52)*0.15 = 7, truncated.)
     // Correct net-after-tax = 52 - 8 = 44 paise.
     EXPECT_EQ(d.expected_net_paise, 44);
+}
+
+// ---------------------------------------------------------------------------
+// trade gate: spread crossing is a cost, not a second charge on gross
+// ---------------------------------------------------------------------------
+TEST(trade_gate_spread_crossing_charged_once) {
+    IndiaCostModel cm(zero_cost_config());  // zero model costs -> isolate slippage
+    TradeGate gate(cm, 0.0);
+    const Money half_spread = 5;  // 5 paise per leg -> 10 paise/share total slippage
+
+    // Case 1: edge exactly equals the one-time spread crossing -> net is 0,
+    // which does not clear the (zero) buffer -> reject.
+    {
+        TradeProposal prop;
+        prop.symbol = "S"; prop.strategy = "s"; prop.side = Side::BUY;
+        prop.quantity = 100;
+        prop.entry_projection_paise = 10000;
+        prop.exit_projection_paise = 10010;  // 10 paise/share mid-to-mid edge
+        TradeDecision d = gate.evaluate(prop, half_spread, 0);
+        EXPECT_EQ(d.expected_gross_paise, 100 * 10);
+        EXPECT_EQ(d.expected_costs.slippage_paise, 2 * half_spread * 100);
+        EXPECT_EQ(d.expected_net_paise, 0);
+        EXPECT(!d.approved);
+    }
+
+    // Case 2: edge clears the one-time spread crossing plus risk buffer.
+    {
+        TradeProposal prop;
+        prop.symbol = "S"; prop.strategy = "s"; prop.side = Side::BUY;
+        prop.quantity = 100;
+        prop.entry_projection_paise = 10000;
+        prop.exit_projection_paise = 10020;  // 20 paise/share edge
+        TradeDecision d = gate.evaluate(prop, half_spread, 0);
+        // Gross must be the pure mid-to-mid edge (no spread inflation).
+        EXPECT_EQ(d.expected_gross_paise, 100 * 20);
+        // Slippage is exactly the round-trip spread crossing, charged once.
+        EXPECT_EQ(d.expected_costs.slippage_paise, 2 * half_spread * 100);
+        EXPECT_EQ(d.expected_net_paise, 100 * 20 - 2 * half_spread * 100);
+        EXPECT(d.approved);
+    }
 }

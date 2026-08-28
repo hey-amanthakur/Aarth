@@ -1,67 +1,27 @@
 #include "arth/backtest/simulator.hpp"
 
 #include "arth/backtest/latency_model.hpp"
+#include "arth/backtest/market_loader.hpp"
 #include "arth/backtest/matching_engine.hpp"
+#include "arth/backtest/round_trip_ledger.hpp"
+#include "arth/backtest/verdict_decider.hpp"
 #include "arth/cost/cost_model.hpp"
 #include "arth/execution/gateway.hpp"
+#include "arth/market/market_data_feed.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
 #include <queue>
-#include <unordered_map>
 
 namespace arth {
 
 using nlohmann::json;
 
 // ---------------------------------------------------------------------------
-// Compact market-data format consumed by the simulator (JSON Lines):
-//   {"ts":<us>,"sym":"RELIANCE","b":[[px,qty],...x5],"a":[[px,qty],...x5],
-//    "p":<last px>,"pq":<last qty>}
-// ---------------------------------------------------------------------------
-namespace {
-
-bool read_market_line(const std::string& line, MarketEvent* out, uint64_t* seq) {
-    if (line.empty() || line[0] != '{') return false;
-    try {
-        json j = json::parse(line);
-        auto& snap = out->snapshot;
-        snap.timestamp_us = j.at("ts").get<int64_t>();
-        snap.symbol = j.at("sym").get<std::string>();
-        const auto& b = j.at("b");
-        const auto& a = j.at("a");
-        const int levels = std::min<int>(kNumDepthLevels,
-                                         std::min<int>(b.size(), a.size()));
-        for (int i = 0; i < levels; ++i) {
-            snap.bid_levels[i].price_paise = b[i][0].get<Money>();
-            snap.bid_levels[i].quantity = b[i][1].get<int64_t>();
-            snap.ask_levels[i].price_paise = a[i][0].get<Money>();
-            snap.ask_levels[i].quantity = a[i][1].get<int64_t>();
-        }
-        out->has_quote = true;
-        if (j.contains("p") && j.contains("pq")) {
-            out->print.price_paise = j["p"].get<Money>();
-            out->print.quantity = j["pq"].get<int64_t>();
-            out->print.timestamp_us = snap.timestamp_us;
-            out->has_print = true;
-        }
-        *seq = (*seq) + 1;
-        return true;
-    } catch (const json::exception&) {
-        return false;
-    }
-}
-
-}  // namespace
-
-// ---------------------------------------------------------------------------
-
-constexpr int64_t kDayUs = 86'400'000'000LL;  // one day in microseconds
 
 struct Simulator::Impl {
     BacktestParams p;
@@ -79,11 +39,11 @@ struct Simulator::Impl {
     std::unique_ptr<FillSink> sink;
     std::unique_ptr<SimBroker> broker;
     std::unique_ptr<OrderManager> oms;
+    std::unique_ptr<MarketDataFeed> feed;
     std::unique_ptr<TradeGateway> gateway;
     std::unique_ptr<IStrategy> strategy;
 
     std::map<std::string, OrderBookSnapshot> books;
-    MarketStateSnapshot mkt;
 
     // Event queue.
     enum class EvKind { MARKET, ACTIVATE, CANCEL };
@@ -106,31 +66,19 @@ struct Simulator::Impl {
     BacktestReport report_;
     std::vector<json> fills_json_;
     std::vector<json> orders_json_;
-    std::vector<json> trades_json_;
 
-    // FIFO open legs per symbol for round-trip attribution.
-    struct Leg {
-        int64_t qty;
-        Money px;
-        Side entry_side;
-        CostBreakdown cost;
-        int64_t ts;
-        std::string strategy;
-    };
-    std::unordered_map<std::string, std::deque<Leg>> legs;
+    // Round-trip accounting: FIFO attribution, totals, per-day series, trade
+    // records. Extracted from the simulator so accounting has one owner (SRP).
+    std::unique_ptr<RoundTripLedger> ledger;
 
-    Money gross_total = 0;
-    CostBreakdown cost_total;
     Money slip_total = 0;
-    Money tax_total = 0;
-    std::map<int64_t, Money> daily_net;   // day-key -> daily net realised
 
     explicit Impl(BacktestParams params)
         : p(std::move(params)), risk(make_risk_limits(p), p.initial_capital_paise) {}
 
     const std::vector<json>& fills() const { return fills_json_; }
     const std::vector<json>& orders() const { return orders_json_; }
-    const std::vector<json>& trades() const { return trades_json_; }
+    const std::vector<json>& trades() const { return ledger->trades(); }
 
     Impl() = delete;
     Impl(const Impl&) = delete;
@@ -139,7 +87,6 @@ struct Simulator::Impl {
     void run_all();
     void on_order_update(const Order& o);
     void account_fill(const Fill& f, Money ref_mid);
-    void fifo_roundtrip(const Fill& f, const CostBreakdown& fill_cost);
     void close_open_positions(bool* placed_any);
     void finalize_report();
     void decide_verdict();
@@ -150,7 +97,7 @@ struct Simulator::Impl {
     class SimBroker final : public IBroker {
     public:
         explicit SimBroker(Impl* impl) : impl_(impl) {}
-        Ack place(const Order& order, FillCallback /*on_fill*/) override {
+        Ack place(const Order& order) override {
             if (impl_->latency->dropped()) return {false, "reconnect", 0};
             const int64_t act = order.requested_at_us + impl_->latency->sample();
             Ev e;
@@ -238,7 +185,11 @@ void Simulator::Impl::init() {
         throw std::runtime_error("unknown strategy class " + scfg.clazz);
     }
 
-    gateway = std::make_unique<TradeGateway>(risk, portfolio, *oms, gate,
+    feed = std::make_unique<MarketDataFeed>();
+    // Realized net per round trip feeds the risk engine's daily-loss guard.
+    ledger = std::make_unique<RoundTripLedger>(
+        p.tax_rate, [this](const Fill& f, Money realized) { risk.on_fill(f, realized); });
+    gateway = std::make_unique<TradeGateway>(risk, portfolio, *oms, *feed, gate,
                                              p.risk_buffer_paise, p.initial_capital_paise);
 }
 
@@ -270,7 +221,6 @@ void Simulator::Impl::account_fill(const Fill& f, Money ref_mid) {
     const Money slip = mul_money(resolved.quantity,
                                  std::llabs(resolved.price_paise - ref_mid));
 
-    cost_total += cost;
     slip_total += slip;
 
     portfolio.apply_fill(resolved);
@@ -284,91 +234,8 @@ void Simulator::Impl::account_fill(const Fill& f, Money ref_mid) {
     rec["costs"] = to_json(cost);
     fills_json_.push_back(std::move(rec));
 
-    fifo_roundtrip(resolved, cost);
-}
-
-void Simulator::Impl::fifo_roundtrip(const Fill& f, const CostBreakdown& fill_cost) {
-    auto& dq = legs[f.symbol];
-    const int64_t day = f.timestamp_us / kDayUs;
-    int64_t need = f.quantity;
-
-    const bool closes_long = (f.side == Side::SELL);
-
-    while (need > 0 && !dq.empty() &&
-           dq.front().entry_side == (closes_long ? Side::BUY : Side::SELL)) {
-        Leg& leg = dq.front();
-        const int64_t take = std::min<int64_t>(leg.qty, need);
-        const double entry_ratio = take / static_cast<double>(leg.qty);
-        const double exit_ratio = take / static_cast<double>(f.quantity);
-
-        Money gross;
-        if (closes_long) {
-            gross = mul_money(take, f.price_paise - leg.px);
-        } else {
-            gross = mul_money(take, leg.px - f.price_paise);
-        }
-        const Money entry_share = static_cast<Money>(std::llround(
-            static_cast<long double>(leg.cost.total_paise()) * entry_ratio));
-        const Money exit_share = static_cast<Money>(std::llround(
-            static_cast<long double>(fill_cost.total_paise()) * exit_ratio));
-        const Money net_trade = gross - entry_share - exit_share;
-
-        gross_total += gross;
-        daily_net[day] += net_trade;
-        // Realized net for this closed leg feeds the risk engine so the
-        // max-daily-loss / max-drawdown guards can arm from real P&L.
-        risk.on_fill(f, net_trade);
-
-        json rt;
-        rt["symbol"] = f.symbol;
-        rt["strategy"] = f.strategy;
-        rt["quantity"] = take;
-        rt["entry_price"] = to_rupees(leg.px);
-        rt["exit_price"] = to_rupees(f.price_paise);
-        rt["timestamp"] = unix_to_iso8601(f.timestamp_us);
-        rt["gross"] = to_rupees(gross);
-
-        CostBreakdown share;
-        share.brokerage_paise = static_cast<Money>(std::llround(leg.cost.brokerage_paise * entry_ratio));
-        share.stt_paise = static_cast<Money>(std::llround(leg.cost.stt_paise * entry_ratio));
-        share.exchange_fee_paise = static_cast<Money>(std::llround(leg.cost.exchange_fee_paise * entry_ratio));
-        share.sebi_fee_paise = static_cast<Money>(std::llround(leg.cost.sebi_fee_paise * entry_ratio));
-        share.stamp_duty_paise = static_cast<Money>(std::llround(leg.cost.stamp_duty_paise * entry_ratio));
-        share.gst_paise = static_cast<Money>(std::llround(leg.cost.gst_paise * entry_ratio));
-        rt["entry_costs"] = to_json(share);
-        CostBreakdown xshare = fill_cost;
-        xshare.brokerage_paise = static_cast<Money>(std::llround(fill_cost.brokerage_paise * exit_ratio));
-        xshare.stt_paise = static_cast<Money>(std::llround(fill_cost.stt_paise * exit_ratio));
-        xshare.exchange_fee_paise = static_cast<Money>(std::llround(fill_cost.exchange_fee_paise * exit_ratio));
-        xshare.sebi_fee_paise = static_cast<Money>(std::llround(fill_cost.sebi_fee_paise * exit_ratio));
-        xshare.stamp_duty_paise = static_cast<Money>(std::llround(fill_cost.stamp_duty_paise * exit_ratio));
-        xshare.gst_paise = static_cast<Money>(std::llround(fill_cost.gst_paise * exit_ratio));
-        rt["exit_costs"] = to_json(xshare);
-        rt["costs_total"] = to_rupees(entry_share + exit_share);
-        rt["net"] = to_rupees(net_trade);
-        if (net_trade > 0) {
-            const Money tax = static_cast<Money>(std::llround(
-                static_cast<long double>(net_trade) * p.tax_rate));
-            rt["tax_provision"] = to_rupees(tax);
-            rt["net_after_tax"] = to_rupees(net_trade - tax);
-            tax_total += tax;
-        } else {
-            rt["tax_provision"] = to_rupees(0);
-            rt["net_after_tax"] = to_rupees(net_trade);
-        }
-        trades_json_.push_back(std::move(rt));
-
-        need -= take;
-        leg.qty -= take;
-        if (leg.qty <= 0) dq.pop_front();
-    }
-
-    if (need > 0) {
-        // The leg inherits the fill's own side: a BUY fill opens a long leg,
-        // a SELL fill opens a short leg. A later opposite fill matches it.
-        Leg l{need, f.price_paise, f.side, fill_cost, f.timestamp_us, f.strategy};
-        dq.push_back(l);
-    }
+    // Round-trip attribution + totals (gross/cost/tax/daily) live in the ledger.
+    ledger->record_fill(resolved, cost);
 }
 
 void Simulator::Impl::close_open_positions(bool* placed_any) {
@@ -385,29 +252,26 @@ void Simulator::Impl::close_open_positions(bool* placed_any) {
         o.type = OrderType::MARKET;
         o.quantity = std::llabs(pos.quantity);
         o.requested_at_us = bit->second.timestamp_us;
-        oms->submit(o, nullptr);
+        oms->submit(o);
         *placed_any = true;
     }
 }
 
 void Simulator::Impl::run_all() {
-    std::ifstream in(p.market_data_path);
-    if (!in) throw std::runtime_error("cannot open market data " + p.market_data_path);
+    const auto events = MarketDataLoader::load(p.market_data_path);
 
-    std::string line;
     int64_t first_ts = 0;
     bool got_any = false;
-    while (std::getline(in, line)) {
-        auto mev = std::make_shared<MarketEvent>();
-        if (!read_market_line(line, mev.get(), &seqctr)) continue;
-        const int64_t ts = mev->snapshot.timestamp_us;
+    for (const auto& mev : events) {
+        const int64_t ts = mev.snapshot.timestamp_us;
         if (!got_any) { first_ts = ts; got_any = true; }
         report_.period_end_us = ts;
+        auto shared = std::make_shared<MarketEvent>(mev);
         Ev e;
         e.t = ts;
         e.seq = seqctr++;
         e.kind = EvKind::MARKET;
-        e.mev = std::move(mev);
+        e.mev = std::move(shared);
         pq.push(e);
     }
     report_.period_start_us = first_ts;
@@ -422,10 +286,8 @@ void Simulator::Impl::run_all() {
                     const auto& mev = *e.mev;
                     const std::string& sym = mev.snapshot.symbol;
                     books[sym] = mev.snapshot;
-                    mkt.last_ts_us[sym] = mev.snapshot.timestamp_us;
-                    mkt.last_price_paise[sym] = mev.snapshot.mid();
                     portfolio.set_last_price(sym, mev.snapshot.mid());
-                    if (gateway) gateway->set_snapshot(sym, mev.snapshot);
+                    if (feed) feed->update(sym, mev.snapshot);
                     matching->process_market_event(mev, [&](const Fill& f) {
                         account_fill(f, mev.snapshot.mid());
                     });
@@ -466,18 +328,18 @@ void Simulator::Impl::run_all() {
 }
 
 void Simulator::Impl::finalize_report() {
-    report_.gross_pnl_paise = gross_total;
-    report_.costs = cost_total;
+    report_.gross_pnl_paise = ledger->gross_pnl_paise();
+    report_.costs = ledger->costs();
     report_.measured_slippage_paise = slip_total;
     report_.net_pnl_paise = report_.gross_pnl_paise - report_.costs.total_paise();
-    report_.tax_provision_paise = tax_total;
-    report_.net_after_tax_paise = report_.net_pnl_paise - tax_total;
+    report_.tax_provision_paise = ledger->tax_provision_paise();
+    report_.net_after_tax_paise = report_.net_pnl_paise - report_.tax_provision_paise;
     report_.orders_submitted = oms ? oms->last_id() : 0;
-    report_.trades = static_cast<int>(trades_json_.size());
+    report_.trades = static_cast<int>(ledger->trades().size());
 
     // Per-day series for risk metrics.
     std::vector<double> day_nets;
-    for (const auto& [d, v] : daily_net) day_nets.push_back(static_cast<double>(v));
+    for (const auto& [d, v] : ledger->daily_net()) day_nets.push_back(static_cast<double>(v));
     if (!day_nets.empty()) {
         double sum = 0;
         for (double v : day_nets) sum += v;
@@ -517,10 +379,11 @@ void Simulator::Impl::finalize_report() {
     int wins = 0, losses = 0;
     Money gw = 0, gl = 0;
     Money ag = 0, ac = 0, an = 0;
-    for (const auto& t : trades_json_) {
-        Money g = rupees(t.value("gross", 0.0));
-        Money n = rupees(t.value("net", 0.0));
-        Money c = rupees(t.value("costs_total", 0.0));
+    for (const auto& t : ledger->trades()) {
+        // Read the exact integer-paise figures (no double round-trip).
+        Money g = t.value("gross_paise", static_cast<Money>(0));
+        Money n = t.value("net_paise", static_cast<Money>(0));
+        Money c = t.value("costs_total_paise", static_cast<Money>(0));
         ag += g; ac += c; an += n;
         if (g > 0) { ++wins; gw += g; } else if (g < 0) { ++losses; gl += -g; }
     }
@@ -535,7 +398,7 @@ void Simulator::Impl::finalize_report() {
     report_.profit_factor = gl > 0 ? gw / gl : (gw > 0 ? 1e9 : 0.0);
 
     double best = 0, worst = 0;
-    for (const auto& [d, v] : daily_net) {
+    for (const auto& [d, v] : ledger->daily_net()) {
         best = std::max(best, static_cast<double>(v));
         worst = std::min(worst, static_cast<double>(v));
     }
@@ -547,27 +410,11 @@ void Simulator::Impl::finalize_report() {
 }
 
 void Simulator::Impl::decide_verdict() {
-    const int min_trades = 20;
-    if (report_.trades < min_trades) {
-        report_.verdict = "REJECT";
-        report_.verdict_reasons.push_back("insufficient trades (" +
-                                          std::to_string(report_.trades) + ")");
-    } else if (report_.net_after_tax_paise <= 0) {
-        report_.verdict = "REJECT";
-        report_.verdict_reasons.push_back("net after-tax P&L is not positive");
-    } else if (report_.profit_factor < 1.1) {
-        report_.verdict = "REJECT";
-        report_.verdict_reasons.push_back("profit factor too close to 1");
-    } else if (report_.sharpe < 0.3) {
-        report_.verdict = "REJECT";
-        report_.verdict_reasons.push_back("sharpe below deployment threshold");
-    } else if (report_.max_drawdown_pct >= 12.0) {
-        report_.verdict = "REJECT";
-        report_.verdict_reasons.push_back("max drawdown exceeds threshold");
-    } else {
-        report_.verdict = "APPROVE";
-        report_.verdict_reasons.push_back("expected net edge clears costs; risk acceptable");
-    }
+    auto d = VerdictDecider::decide(report_.trades, report_.net_after_tax_paise,
+                                    report_.profit_factor, report_.sharpe,
+                                    report_.max_drawdown_pct);
+    report_.verdict = std::move(d.verdict);
+    report_.verdict_reasons = std::move(d.reasons);
 }
 
 json BacktestReport::summary() const {

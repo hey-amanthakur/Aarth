@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <utility>
 
 namespace arth {
 
@@ -30,6 +32,7 @@ void MomentumStrategy::onMarketEvent(const MarketEvent& event, IExecution& exec)
     if (!event.has_quote || !event.snapshot.valid()) return;
 
     const int lookback = cfg_.param<int>("lookback", 40);
+    if (lookback < 2) return;  // fraction_up needs at least two prices
     const double entry_th = cfg_.param<double>("entry_threshold", 0.73);
     const double exit_th = cfg_.param<double>("exit_threshold", 0.31);
     const int64_t max_pos = cfg_.param<int64_t>("max_position", 500);
@@ -41,20 +44,22 @@ void MomentumStrategy::onMarketEvent(const MarketEvent& event, IExecution& exec)
     st.mids.push_back(mid);
     if (static_cast<int>(st.mids.size()) > lookback) st.mids.pop_front();
 
-    if (st.mids.size() < static_cast<size_t>(std::max(lookback, 10))) return;
+    if (st.mids.size() < static_cast<size_t>(lookback)) return;
 
     const double frac = fraction_up(st);
 
-    if (st.position > 0) {
-        const double loss = (static_cast<long double>(mid) - st.entry) /
-                            static_cast<long double>(st.entry);
+    if (tracker_.quantity(sym) > 0) {
+        const Money entry = tracker_.entry(sym);
+        const double loss = entry > 0
+            ? (static_cast<long double>(mid) - entry) / static_cast<long double>(entry)
+            : 0.0;
         if (frac <= exit_th || loss <= -stop_pct) {
             Order o;
             o.symbol = sym;
             o.strategy = name_;
             o.side = Side::SELL;
             o.type = OrderType::MARKET;
-            o.quantity = st.position;
+            o.quantity = tracker_.quantity(sym);
             o.requested_at_us = event.snapshot.timestamp_us;
             exec.submit(o, mid);
             ++exits_;
@@ -77,18 +82,12 @@ void MomentumStrategy::onMarketEvent(const MarketEvent& event, IExecution& exec)
 }
 
 void MomentumStrategy::onFill(const Fill& fill) {
-    SymState& st = state(fill.symbol);
-    if (fill.side == Side::BUY) {
-        if (st.position == 0) st.entry = fill.price_paise;
-        st.position += fill.quantity;
-    } else {
-        st.position -= fill.quantity;
-        if (st.position <= 0) st.entry = 0;
-    }
+    tracker_.on_fill(fill);
 }
 
 void MomentumStrategy::reset() {
     states_.clear();
+    tracker_.reset();
     signals_ = 0;
     exits_ = 0;
 }
@@ -96,5 +95,19 @@ void MomentumStrategy::reset() {
 json MomentumStrategy::stats() const {
     return {{"signals", signals_}, {"exits", exits_}};
 }
+
+namespace {
+// Self-register with the strategy registry (OCP: adding strategies never
+// requires touching the central class-name switch).
+struct Registrar {
+    Registrar() {
+        StrategyRegistry::instance().register_class(
+            "MomentumStrategy",
+            [](const StrategyConfig& cfg) -> std::unique_ptr<IStrategy> {
+                return std::make_unique<MomentumStrategy>(cfg);
+            });
+    }
+} registrar;
+}  // namespace
 
 }  // namespace arth

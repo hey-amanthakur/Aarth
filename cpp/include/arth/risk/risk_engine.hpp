@@ -5,8 +5,10 @@
 #include "arth/types.hpp"
 
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <string>
 
 namespace arth {
@@ -33,11 +35,46 @@ struct MarketStateSnapshot {
     std::map<std::string, int64_t> last_ts_us;
 };
 
+// Feed-quality guard: watches a single market-data feed for stale data,
+// absurd single-tick jumps, and breaches of the intraday volatility limit.
+// Kept separate from order/portfolio risk so it is independently testable and
+// so a change to feed semantics never touches order-level limits (SRP).
+class IMarketGuard {
+public:
+    virtual ~IMarketGuard() = default;
+
+    struct Verdict {
+        bool approved = false;
+        std::string reason;
+    };
+
+    virtual Verdict approve(const std::string& symbol, Money price_paise, int64_t ts_us,
+                            const MarketStateSnapshot& market) const = 0;
+};
+
+class MarketGuard : public IMarketGuard {
+public:
+    explicit MarketGuard(RiskLimits limits) : limits_(limits) {}
+
+    Verdict approve(const std::string& symbol, Money price_paise, int64_t ts_us,
+                    const MarketStateSnapshot& market) const override;
+
+private:
+    RiskLimits limits_;
+};
+
 // Hard risk limits that can override the strategy. Independent kill switch.
+// Depends on the IMarketGuard abstraction, not the concrete guard (DIP); a
+// caller may inject a different feed-quality guard (e.g. a mock in tests).
 class RiskEngine {
 public:
     RiskEngine(RiskLimits limits, Money initial_capital)
-        : limits_(limits), initial_capital_(initial_capital), peak_capital_(initial_capital) {}
+        : limits_(limits), initial_capital_(initial_capital), peak_capital_(initial_capital),
+          market_guard_(std::make_unique<MarketGuard>(limits)) {}
+
+    RiskEngine(RiskLimits limits, Money initial_capital, std::unique_ptr<IMarketGuard> guard)
+        : limits_(limits), initial_capital_(initial_capital), peak_capital_(initial_capital),
+          market_guard_(std::move(guard)) {}
 
     struct Verdict {
         bool approved = false;
@@ -47,17 +84,19 @@ public:
     // order_notional_paise is the true notional of the order (quantity * price;
     // for MARKET orders the caller supplies quantity * mid). Passing it in
     // explicitly avoids the MARKET-order limit-price==0 notional bypass.
-    Verdict approve_new_order(const Order& order, const Portfolio& portfolio,
+    // Uses IPortfolio so the engine depends on the accounting abstraction (DIP).
+    // ts_us enables the orders-per-second limiter (0 disables the rate check).
+    Verdict approve_new_order(const Order& order, const IPortfolio& portfolio,
                               const MarketStateSnapshot& market,
                               Money order_notional_paise,
                               double strategy_exposure_pct,
-                              double symbol_exposure_pct) const;
+                              double symbol_exposure_pct,
+                              int64_t ts_us = 0);
     Verdict approve_market(const std::string& symbol, Money price_paise, int64_t ts_us,
                            const MarketStateSnapshot& market) const;
 
     // Feedback loop.
     void on_fill(const Fill& fill, Money mtm_pnl_paise);
-    void note_order_rejected(const std::string& reason);
 
     // Kill switch.
     void set_kill(bool k) { killed_ = k; }
@@ -82,6 +121,8 @@ private:
     size_t orders_submitted_ = 0;
     bool killed_ = false;
     std::optional<std::filesystem::path> kill_file_path_;
+    std::unique_ptr<IMarketGuard> market_guard_;
+    std::deque<int64_t> submission_times_us_;
 };
 
 inline RiskLimits risk_limits_from_json(const nlohmann::json& j) {

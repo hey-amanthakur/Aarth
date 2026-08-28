@@ -26,10 +26,6 @@ struct TradeDecision {
     Money risk_buffer_paise = 0;
     double margin_ratio = 0.0;   // expected_net / expected_gross magnitude
     std::string reason;
-
-    bool approved_with_margin() const {
-        return approved && margin_ratio >= 0.0;
-    }
 };
 
 // Implements the platform core rule:

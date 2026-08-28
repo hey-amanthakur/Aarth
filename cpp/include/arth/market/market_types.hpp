@@ -33,13 +33,6 @@ struct OrderBookSnapshot {
         Money m = mid();
         return m > 0 ? (spread_paise() * 10000.0) / static_cast<double>(m) : 0.0;
     }
-    // Order-book imbalance in [-1, +1].
-    double imbalance() const {
-        double bid_q = static_cast<double>(bid_levels[0].quantity);
-        double ask_q = static_cast<double>(ask_levels[0].quantity);
-        double total = bid_q + ask_q;
-        return total <= 0.0 ? 0.0 : (bid_q - ask_q) / total;
-    }
     // Volume-weighted book imbalance across the full depth.
     double depth_imbalance() const {
         double bq = 0.0, aq = 0.0;
@@ -47,16 +40,6 @@ struct OrderBookSnapshot {
         for (const auto& l : ask_levels) aq += static_cast<double>(l.quantity);
         double total = bq + aq;
         return total <= 0.0 ? 0.0 : (bq - aq) / total;
-    }
-    Money microprice() const {
-        // Weight mid by book liquidity.
-        double bid_q = static_cast<double>(bid_levels[0].quantity);
-        double ask_q = static_cast<double>(ask_levels[0].quantity);
-        double total = bid_q + ask_q;
-        if (total <= 0.0) return mid();
-        Money m = mid();
-        Money half = (best_ask() - best_bid()) / 2;
-        return m + static_cast<Money>((ask_q / total - bid_q / total) * static_cast<double>(half));
     }
     bool valid() const {
         return best_bid() > 0 && best_ask() > 0 && best_ask() > best_bid() &&
@@ -80,14 +63,6 @@ struct MarketEvent {
     static MarketEvent quote_event(OrderBookSnapshot s) {
         MarketEvent e;
         e.snapshot = std::move(s);
-        e.has_quote = true;
-        return e;
-    }
-    static MarketEvent print_event(OrderBookSnapshot s, TradePrint p) {
-        MarketEvent e;
-        e.snapshot = std::move(s);
-        e.print = p;
-        e.has_print = true;
         e.has_quote = true;
         return e;
     }

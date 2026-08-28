@@ -1,5 +1,6 @@
 #pragma once
 
+#include "arth/strategy/position_tracker.hpp"
 #include "arth/strategy/strategy.hpp"
 
 #include <deque>
@@ -24,8 +25,6 @@ private:
         std::deque<Money> mids;
         long double mean = 0.0L;
         long double var = 0.0L;
-        int64_t position = 0;
-        Money entry = 0;
     };
     double zscore(const SymState& s, Money mid) const;
     SymState& state(const std::string& symbol);
@@ -33,6 +32,7 @@ private:
     StrategyConfig cfg_;
     std::string name_;
     std::unordered_map<std::string, SymState> states_;
+    PositionTracker tracker_;
 };
 
 }  // namespace arth

@@ -7,9 +7,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# C++ engine (compiled with the repo Makefile)
+# C++ engine (compiled with cpp/Makefile shipped in the cpp dir)
 COPY cpp cpp
-COPY Makefile ./ 2>/dev/null || true
 WORKDIR /app/cpp
 RUN make -j"$(nproc)" bin/backtest bin/gen-market-data
 WORKDIR /app

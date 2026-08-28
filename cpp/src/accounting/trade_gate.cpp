@@ -20,9 +20,12 @@ TradeDecision TradeGate::evaluate(const TradeProposal& prop, Money half_spread_p
     if (half_spread_paise < 0) half_spread_paise = 0;
 
     const bool long_leg = prop.side == Side::BUY;
-    // Fill price = projection inflated by crossing the spread.
-    const Money entry_fill = prop.entry_projection_paise + (long_leg ? half_spread_paise : -half_spread_paise);
-    const Money exit_fill = prop.exit_projection_paise + (long_leg ? -half_spread_paise : half_spread_paise);
+    // ExpectedEdge is measured between the mid projections. Crossing the
+    // spread on both legs is a slippage *cost* (reported in the breakdown),
+    // never part of the gross edge — otherwise the half-spread would be
+    // charged twice (once inside the fill prices, once as slippage).
+    const Money entry_fill = prop.entry_projection_paise;
+    const Money exit_fill = prop.exit_projection_paise;
 
     d.expected_gross_paise =
         prop.quantity * (long_leg ? (exit_fill - entry_fill) : (entry_fill - exit_fill));

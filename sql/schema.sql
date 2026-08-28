@@ -65,6 +65,10 @@ CREATE TABLE IF NOT EXISTS fills (
 
 CREATE INDEX IF NOT EXISTS idx_fills_order_id ON fills(order_id);
 CREATE INDEX IF NOT EXISTS idx_fills_symbol   ON fills(symbol);
+-- FIFO round-trip attribution reads fills per symbol in time order.
+CREATE INDEX IF NOT EXISTS idx_fills_symbol_ts ON fills(symbol, timestamp_us);
+-- Time-bucketed P&L / trade-count reports slice by engine clock.
+CREATE INDEX IF NOT EXISTS idx_fills_ts        ON fills(timestamp_us);
 
 -- ---------------------------------------------------------------------------
 -- Trade costs per leg (brokerage / STT / exchange / SEBI / stamp / GST / slip)
@@ -107,6 +111,11 @@ CREATE TABLE IF NOT EXISTS ledger (
 
 CREATE INDEX IF NOT EXISTS idx_ledger_account ON ledger(account);
 CREATE INDEX IF NOT EXISTS idx_ledger_symbol  ON ledger(symbol);
+-- Audit trail reconstruction walks the ledger per order / fill.
+CREATE INDEX IF NOT EXISTS idx_ledger_order_id ON ledger(order_id);
+CREATE INDEX IF NOT EXISTS idx_ledger_fill_id  ON ledger(fill_id);
+-- Daily net P&L queries bucket ledger events by timestamp.
+CREATE INDEX IF NOT EXISTS idx_ledger_ts       ON ledger(ts);
 
 -- ---------------------------------------------------------------------------
 -- Positions (current open / net exposure per symbol)
@@ -140,6 +149,9 @@ CREATE TABLE IF NOT EXISTS round_trips (
 );
 
 CREATE INDEX IF NOT EXISTS idx_roundtrips_symbol ON round_trips(symbol);
+-- Per-strategy and time-bucketed P&L analytics.
+CREATE INDEX IF NOT EXISTS idx_roundtrips_strategy  ON round_trips(strategy);
+CREATE INDEX IF NOT EXISTS idx_roundtrips_closed_at ON round_trips(closed_at);
 
 -- ---------------------------------------------------------------------------
 -- Useful views

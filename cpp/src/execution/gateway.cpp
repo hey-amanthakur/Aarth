@@ -11,15 +11,15 @@ bool TradeGateway::submit(Order order, Money projected_exit_paise) {
         return false;
     }
 
-    auto bit = books_.find(order.symbol);
-    if (bit == books_.end() || !bit->second.valid()) {
+    if (!market_.has(order.symbol) || !market_.book(order.symbol).valid()) {
         last_reason_ = "no valid quote for gate";
         return false;
     }
-    const OrderBookSnapshot& book = bit->second;
+    const OrderBookSnapshot& book = market_.book(order.symbol);
 
     // Market guard.
-    auto mv = risk_.approve_market(order.symbol, book.mid(), book.timestamp_us, mkt_state_);
+    auto mv = risk_.approve_market(order.symbol, book.mid(), book.timestamp_us,
+                                   market_.market_state());
     if (!mv.approved) {
         last_reason_ = mv.reason;
         return false;
@@ -38,8 +38,9 @@ bool TradeGateway::submit(Order order, Money projected_exit_paise) {
     const double symbol_pct =
         equity_basis_paise_ > 0 ? exposure * 100.0 / equity_basis_paise_ : 0.0;
 
-    auto rv = risk_.approve_new_order(order, portfolio_, mkt_state_, order_notional,
-                                      strategy_pct, symbol_pct);
+    auto rv = risk_.approve_new_order(order, portfolio_, market_.market_state(),
+                                      order_notional, strategy_pct, symbol_pct,
+                                      order.requested_at_us);
     if (!rv.approved) {
         last_reason_ = rv.reason;
         return false;
@@ -62,7 +63,7 @@ bool TradeGateway::submit(Order order, Money projected_exit_paise) {
     }
 
     order.expected_edge_paise = d.expected_net_paise;
-    oms_.submit(order, nullptr);
+    oms_.submit(order);
     return true;
 }
 
@@ -74,20 +75,12 @@ int64_t TradeGateway::position(const std::string& symbol) const {
 }
 
 OrderBookSnapshot TradeGateway::snapshot(const std::string& symbol) const {
-    auto it = books_.find(symbol);
-    return it == books_.end() ? OrderBookSnapshot{} : it->second;
+    return market_.has(symbol) ? market_.book(symbol) : OrderBookSnapshot{};
 }
 
 Money TradeGateway::mid(const std::string& symbol) const {
-    auto it = books_.find(symbol);
-    return it == books_.end() ? 0 : it->second.mid();
-}
-
-// Hook for the execution layer to report realized/MTM P&L back into the risk
-// engine so the max-daily-loss / max-drawdown guards can trip. The simulator
-// feeds per-round-trip realized net here via Simulator::Impl::fifo_roundtrip.
-void TradeGateway::on_fill(const Fill& fill, Money realized_pnl_paise) {
-    risk_.on_fill(fill, realized_pnl_paise);
+    auto m = market_.mid(symbol);
+    return m ? *m : 0;
 }
 
 }  // namespace arth

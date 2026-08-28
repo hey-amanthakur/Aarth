@@ -17,26 +17,48 @@ struct Position {
     Money last_price_paise = 0;        // last mark for MTM
 };
 
+// Abstraction over position/portfolio accounting. High-level execution
+// components (the trade gateway) depend on this interface rather than the
+// concrete Portfolio, so accounting can be swapped or faked in tests (DIP).
+class IPortfolio {
+public:
+    virtual ~IPortfolio() = default;
+
+    virtual void apply_fill(const Fill& fill) = 0;
+    virtual void set_last_price(const std::string& symbol, Money price_paise) = 0;
+
+    virtual const Position* position(const std::string& symbol) const = 0;
+    virtual Money realized_pnl_paise() const = 0;
+
+    // Mark-to-market P&L: realised + unrealised on open positions.
+    virtual Money mark_to_market_pnl_paise() const = 0;
+    virtual Money open_pnl_paise() const = 0;
+    virtual Money total_open_notional_paise() const = 0;
+    virtual Money total_open_quantity() const = 0;
+    virtual size_t open_symbols() const = 0;
+    virtual std::map<std::string, Position> snapshot() const = 0;
+};
+
 // Invariant guaranteed after every fill:
 //   position.quantity == sum(buy_qty) - sum(sell_qty)
-class Portfolio {
+class Portfolio : public IPortfolio {
 public:
-    void apply_fill(const Fill& fill);
-    void set_last_price(const std::string& symbol, Money price_paise);
+    void apply_fill(const Fill& fill) override;
+    void set_last_price(const std::string& symbol, Money price_paise) override;
 
-    const Position* position(const std::string& symbol) const {
+    const Position* position(const std::string& symbol) const override {
         auto it = positions_.find(symbol);
         return it == positions_.end() ? nullptr : &it->second;
     }
-    Money realized_pnl_paise() const { return realized_total_paise_; }
+    Money realized_pnl_paise() const override { return realized_total_paise_; }
 
     // Mark-to-market P&L: realised + unrealised on open positions.
-    Money mark_to_market_pnl_paise() const;
-    Money open_pnl_paise() const;
-    Money total_open_notional_paise() const;
-    Money total_open_quantity() const;
-    size_t open_symbols() const;
-    std::map<std::string, Position> snapshot() const { return positions_; }
+    Money mark_to_market_pnl_paise() const override;
+    Money open_pnl_paise() const override;
+    Money total_open_notional_paise() const override;
+    Money total_open_quantity() const override;
+    size_t open_symbols() const override;
+    std::map<std::string, Position> snapshot() const override { return positions_; }
 
     void reset() {
         positions_.clear();

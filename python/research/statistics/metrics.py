@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
 
 
 def sharpe(returns: np.ndarray, periods_per_year: float = 252.0) -> float:

@@ -19,9 +19,7 @@ import pandas as pd
 from research.data.charges import ChargeConfig
 from research.data.loader import add_features, read_cpp_market_ndjson
 from research.statistics.metrics import (conf_interval_trade_edge, cagr,
-                                          geometric_bootstrap_equity, max_drawdown,
-                                          mdd_distribution, profit_factor, sharpe,
-                                          sortino)
+                                          max_drawdown, sharpe, sortino)
 from research.validation.walk_forward import walk_forward_splits
 
 

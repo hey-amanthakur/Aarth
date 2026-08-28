@@ -5,9 +5,9 @@
 namespace arth {
 
 RiskEngine::Verdict RiskEngine::approve_new_order(
-    const Order& order, const Portfolio& portfolio, const MarketStateSnapshot& /*market*/,
+    const Order& order, const IPortfolio& portfolio, const MarketStateSnapshot& /*market*/,
     Money order_notional_paise, double strategy_exposure_pct,
-    double symbol_exposure_pct) const {
+    double symbol_exposure_pct, int64_t ts_us) {
     if (killed()) return {false, "KILL SWITCH TRIPPED"};
     if (order.quantity <= 0) return {false, "non-positive quantity"};
     if (order.quantity > limits_.max_order_size_shares) {
@@ -29,6 +29,13 @@ RiskEngine::Verdict RiskEngine::approve_new_order(
     if (std::llabs(new_pos) > limits_.max_position_per_symbol) {
         return {false, "symbol position limit exceeded"};
     }
+    // Symbol exposure in absolute paise: existing position + this order.
+    if (limits_.max_symbol_exposure_paise > 0) {
+        const Money current = pos ? mul_money(std::llabs(pos->quantity), pos->avg_price_paise) : 0;
+        if (order_notional_paise > 0 && order_notional_paise + current > limits_.max_symbol_exposure_paise) {
+            return {false, "symbol exposure (paise) exceeds max_symbol_exposure"};
+        }
+    }
     const Money notional = order_notional_paise;
     if (limits_.max_order_notional_paise > 0 && notional > limits_.max_order_notional_paise) {
         return {false, "order notional exceeds max_order_notional"};
@@ -39,12 +46,31 @@ RiskEngine::Verdict RiskEngine::approve_new_order(
     if (strategy_exposure_pct > limits_.max_strategy_exposure_pct) {
         return {false, "strategy exposure limit exceeded"};
     }
+    // Orders-per-second throttling: sliding one-second window.
+    if (limits_.max_orders_per_second > 0 && ts_us > 0) {
+        const int64_t window_us = 1'000'000;
+        while (!submission_times_us_.empty() &&
+               ts_us - submission_times_us_.front() > window_us) {
+            submission_times_us_.pop_front();
+        }
+        if (static_cast<int>(submission_times_us_.size()) >= limits_.max_orders_per_second) {
+            return {false, "orders per second limit exceeded"};
+        }
+        submission_times_us_.push_back(ts_us);
+    }
     return {true, "approved"};
 }
 
 RiskEngine::Verdict RiskEngine::approve_market(const std::string& symbol, Money price_paise,
-                                              int64_t ts_us,
-                                              const MarketStateSnapshot& market) const {
+                                               int64_t ts_us,
+                                               const MarketStateSnapshot& market) const {
+    auto v = market_guard_->approve(symbol, price_paise, ts_us, market);
+    return {v.approved, v.reason};
+}
+
+IMarketGuard::Verdict MarketGuard::approve(const std::string& symbol, Money price_paise,
+                                           int64_t ts_us,
+                                           const MarketStateSnapshot& market) const {
     // Feed liveness: no quote observed for this symbol within the timeout.
     auto lit = market.last_ts_us.find(symbol);
     if (lit != market.last_ts_us.end() && limits_.stale_data_timeout_ms > 0 &&
@@ -71,7 +97,5 @@ void RiskEngine::on_fill(const Fill& /*fill*/, Money mtm_pnl_paise) {
     equity_ = initial_capital_ + realized_today_paise_;
     if (equity_ > peak_capital_) peak_capital_ = equity_;
 }
-
-void RiskEngine::note_order_rejected(const std::string&) { ++rejected_count_; }
 
 }  // namespace arth

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <utility>
 
 namespace arth {
 
@@ -22,9 +24,8 @@ void OrderBookImbalanceStrategy::onMarketEvent(const MarketEvent& event, IExecut
     const double imb = event.snapshot.depth_imbalance();
     const double spread = event.snapshot.spread_bps();
     const Money mid = event.snapshot.mid();
-    auto& pos = positions_[sym];
 
-    if (std::llabs(pos) >= max_pos) {
+    if (std::llabs(tracker_.quantity(sym)) >= max_pos) {
         // Halt new entries, but still allow the gate to manage exits later.
         return;
     }
@@ -55,17 +56,28 @@ void OrderBookImbalanceStrategy::onMarketEvent(const MarketEvent& event, IExecut
 }
 
 void OrderBookImbalanceStrategy::onFill(const Fill& fill) {
-    if (fill.side == Side::BUY) {
-        positions_[fill.symbol] += fill.quantity;
-    } else {
-        positions_[fill.symbol] -= fill.quantity;
-    }
+    tracker_.on_fill(fill);
 }
 
-void OrderBookImbalanceStrategy::reset() { positions_.clear(); }
+void OrderBookImbalanceStrategy::reset() {
+    tracker_.reset();
+    signals_ = 0;
+}
 
 json OrderBookImbalanceStrategy::stats() const {
     return {{"signals", signals_}};
 }
+
+namespace {
+struct Registrar {
+    Registrar() {
+        StrategyRegistry::instance().register_class(
+            "OrderBookImbalanceStrategy",
+            [](const StrategyConfig& cfg) -> std::unique_ptr<IStrategy> {
+                return std::make_unique<OrderBookImbalanceStrategy>(cfg);
+            });
+    }
+} registrar;
+}  // namespace
 
 }  // namespace arth

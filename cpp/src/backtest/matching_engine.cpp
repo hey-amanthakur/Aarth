@@ -5,20 +5,12 @@
 
 namespace arth {
 
-void MatchingEngine::reset() {
-    resting_.clear();
-    last_px_.clear();
-    last_ts_.clear();
-}
+void MatchingEngine::reset() { resting_.clear(); }
 
 void MatchingEngine::process_market_event(const MarketEvent& event, const FillCallback& on_fill) {
-    const auto& snap = event.snapshot;
-    last_px_[snap.symbol] = snap.mid();
-    last_ts_[snap.symbol] = snap.timestamp_us;
     if (event.has_print) {
-        // A trade print changes the "last" and creates aggressor flow that can
-        // trade against our passive orders.
-        last_px_[snap.symbol] = event.print.price_paise;
+        // A trade print creates aggressor flow that can trade against our
+        // passive orders.
         try_fill_resting(event, on_fill);
     }
 }
@@ -126,19 +118,11 @@ void MatchingEngine::attempt_aggressive(const Order& order, const OrderBookSnaps
     // IOC that is not marketable simply dies.
 }
 
-void MatchingEngine::add_resting(const Order& order, int64_t ts_us) {
-    RestingOrder r{order.id, order.symbol, order.side, order.limit_price_paise,
-                   order.quantity, ts_us};
-    resting_[order.id] = r;
-}
-
 bool MatchingEngine::cancel(const Order& order) {
     auto it = resting_.find(order.id);
     if (it == resting_.end()) return false;
     resting_.erase(it);
     return true;
 }
-
-void MatchingEngine::remove_resting(OrderId id) { resting_.erase(id); }
 
 }  // namespace arth

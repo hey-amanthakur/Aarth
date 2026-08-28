@@ -23,7 +23,9 @@ public:
         OrderId assigned_id = 0;
     };
 
-    virtual Ack place(const Order& order, FillCallback on_fill) = 0;
+    // Submit a tracked order. Fills are reported through IOrderSink (ISP: the
+    // venue contract is concerned with placement, not fill delivery).
+    virtual Ack place(const Order& order) = 0;
     virtual bool cancel(OrderId id) = 0;
     virtual std::string name() const = 0;
 };
@@ -41,7 +43,7 @@ public:
     OrderManager(IBroker& broker, IOrderSink& sink, int max_retries = 2);
 
     // Assigns an id and submits. Returns true if accepted by the venue.
-    bool submit(Order& order, FillCallback on_fill);
+    bool submit(Order& order);
     bool cancel(OrderId id);
 
     // Record an execution against a tracked order (updates status / filled

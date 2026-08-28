@@ -1,8 +1,7 @@
 #pragma once
 
+#include "arth/strategy/position_tracker.hpp"
 #include "arth/strategy/strategy.hpp"
-
-#include <unordered_map>
 
 namespace arth {
 
@@ -20,9 +19,9 @@ public:
     json stats() const override;
 
 private:
-    std::unordered_map<std::string, int64_t> positions_;
     StrategyConfig cfg_;
     std::string name_;
+    PositionTracker tracker_;
     int signals_ = 0;
 };
 
