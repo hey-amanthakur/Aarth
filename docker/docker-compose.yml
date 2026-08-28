@@ -1,0 +1,25 @@
+# ARTH platform — SQL accounting layer (PostgreSQL 16)
+#
+# Usage:  docker compose up -d db
+# Then:   docker compose exec -T db psql -U arth -d arth < sql/schema.sql
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: arth-db
+    environment:
+      POSTGRES_USER: arth
+      POSTGRES_PASSWORD: arth
+      POSTGRES_DB: arth
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./sql:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arth -d arth"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:

@@ -27,3 +27,4 @@ dist/
 # misc
 .DS_Store
 /tmp/arth/
+backups/
