@@ -17,6 +17,16 @@ inline Money paise(int64_t v) { return v; }
 inline Money rupees(double v) { return static_cast<Money>(std::llround(v * 100.0)); }
 inline double to_rupees(Money v) { return static_cast<double>(v) / 100.0; }
 
+// Saturated 64-bit multiply for paise products (notional, PnL). Computes in
+// 128-bit and clamps to [INT64_MIN, INT64_MAX] on overflow instead of silently
+// wrapping, so a single overflow can never corrupt an accounting figure.
+inline Money mul_money(int64_t a, int64_t b) {
+    __int128 r = static_cast<__int128>(a) * static_cast<__int128>(b);
+    if (r > INT64_MAX) return INT64_MAX;
+    if (r < INT64_MIN) return INT64_MIN;
+    return static_cast<Money>(r);
+}
+
 inline std::string format_inr(Money v) {
     std::ostringstream os;
     os << "\u20b9" << std::fixed << std::setprecision(2) << to_rupees(v);

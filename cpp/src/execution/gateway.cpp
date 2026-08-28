@@ -27,19 +27,19 @@ bool TradeGateway::submit(Order order, Money projected_exit_paise) {
 
     // Pre-trade risk validation.
     const Position* pos = portfolio_.position(order.symbol);
-    const Money order_notional = order.quantity *
-        (order.limit_price_paise > 0 ? order.limit_price_paise : book.mid());
+    const Money order_notional = mul_money(order.quantity,
+        order.limit_price_paise > 0 ? order.limit_price_paise : book.mid());
     const Money exposure = order_notional +
-        (pos ? std::llabs(pos->quantity) * pos->avg_price_paise : 0);
+        (pos ? mul_money(std::llabs(pos->quantity), pos->avg_price_paise) : 0);
     const Money strategy_exposure =
         std::llabs(portfolio_.total_open_notional_paise()) + order_notional;
     const double strategy_pct = equity_basis_paise_ > 0
         ? strategy_exposure * 100.0 / equity_basis_paise_ : 0.0;
     const double symbol_pct =
         equity_basis_paise_ > 0 ? exposure * 100.0 / equity_basis_paise_ : 0.0;
-    (void)pos;
 
-    auto rv = risk_.approve_new_order(order, portfolio_, mkt_state_, strategy_pct, symbol_pct);
+    auto rv = risk_.approve_new_order(order, portfolio_, mkt_state_, order_notional,
+                                      strategy_pct, symbol_pct);
     if (!rv.approved) {
         last_reason_ = rv.reason;
         return false;
@@ -83,10 +83,11 @@ Money TradeGateway::mid(const std::string& symbol) const {
     return it == books_.end() ? 0 : it->second.mid();
 }
 
-void TradeGateway::on_fill(const Fill& fill) {
-    Money realized = 0;
-    (void)realized;
-    risk_.on_fill(fill, 0);
+// Hook for the execution layer to report realized/MTM P&L back into the risk
+// engine so the max-daily-loss / max-drawdown guards can trip. The simulator
+// feeds per-round-trip realized net here via Simulator::Impl::fifo_roundtrip.
+void TradeGateway::on_fill(const Fill& fill, Money realized_pnl_paise) {
+    risk_.on_fill(fill, realized_pnl_paise);
 }
 
 }  // namespace arth

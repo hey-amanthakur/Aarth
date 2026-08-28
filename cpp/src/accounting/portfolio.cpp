@@ -32,7 +32,7 @@ void Portfolio::apply_fill(const Fill& fill) {
             // Covering part or all of an open short.
             const int64_t close = std::min<int64_t>(qty, -pos.quantity);
             if (close > 0) {
-                const Money gain = static_cast<Money>(close) * (pos.avg_price_paise - fill.price_paise);
+                const Money gain = mul_money(close, pos.avg_price_paise - fill.price_paise);
                 realize(pos, realized_total_paise_, gain);
                 pos.quantity += close;
             }
@@ -51,7 +51,7 @@ void Portfolio::apply_fill(const Fill& fill) {
             // Closing part or all of an open long.
             const int64_t close = std::min<int64_t>(qty, pos.quantity);
             if (close > 0) {
-                const Money gain = static_cast<Money>(close) * (fill.price_paise - pos.avg_price_paise);
+                const Money gain = mul_money(close, fill.price_paise - pos.avg_price_paise);
                 realize(pos, realized_total_paise_, gain);
                 pos.quantity -= close;
             }
@@ -72,7 +72,7 @@ Money Portfolio::open_pnl_paise() const {
     Money total = 0;
     for (const auto& [sym, pos] : positions_) {
         const Money px = pos.last_price_paise > 0 ? pos.last_price_paise : pos.avg_price_paise;
-        total += static_cast<Money>(pos.quantity) * (px - pos.avg_price_paise);
+        total += mul_money(pos.quantity, px - pos.avg_price_paise);
     }
     return total;
 }
@@ -84,7 +84,7 @@ Money Portfolio::mark_to_market_pnl_paise() const {
 Money Portfolio::total_open_notional_paise() const {
     Money total = 0;
     for (const auto& [sym, pos] : positions_) {
-        total += std::llabs(pos.quantity) * pos.avg_price_paise;
+        total += mul_money(std::llabs(pos.quantity), pos.avg_price_paise);
     }
     return total;
 }

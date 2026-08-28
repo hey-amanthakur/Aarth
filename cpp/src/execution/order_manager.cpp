@@ -45,6 +45,19 @@ bool OrderManager::cancel(OrderId id) {
     return ok;
 }
 
+void OrderManager::on_fill(const Fill& fill) {
+    auto it = orders_.find(fill.order_id);
+    if (it == orders_.end()) return;
+    Order& o = it->second;
+    o.filled_quantity += fill.quantity;
+    if (o.filled_quantity >= o.quantity) {
+        o.status = OrderStatus::FILLED;
+    } else if (o.status == OrderStatus::NEW || o.status == OrderStatus::PENDING) {
+        o.status = OrderStatus::PARTIALLY_FILLED;
+    }
+    sink_.on_order_update(o);
+}
+
 const Order* OrderManager::find(OrderId id) const {
     auto it = orders_.find(id);
     return it == orders_.end() ? nullptr : &it->second;

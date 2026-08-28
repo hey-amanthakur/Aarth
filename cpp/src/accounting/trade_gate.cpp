@@ -40,9 +40,10 @@ TradeDecision TradeGate::evaluate(const TradeProposal& prop, Money half_spread_p
     const long double costs = static_cast<long double>(d.expected_costs.total_paise());
     d.expected_net_paise = static_cast<Money>(gross - costs);
 
+    // Tax is provisioned on the exact (unrounded) net base, rounded at the end.
     Money taxes = 0;
     if (tax_rate_ > 0.0 && d.expected_net_paise > 0) {
-        taxes = static_cast<Money>(std::llround(gross - costs) * tax_rate_);
+        taxes = static_cast<Money>(std::llround((gross - costs) * tax_rate_));
     }
     d.expected_net_paise -= taxes;
 

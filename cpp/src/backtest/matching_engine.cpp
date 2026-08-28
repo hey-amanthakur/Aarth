@@ -41,7 +41,9 @@ void MatchingEngine::try_fill_resting(const MarketEvent& event, const FillCallba
         if (!fillable) continue;
 
         int64_t take = static_cast<int64_t>(std::llround(print_qty * participation_));
-        if (take <= 0) take = 1;
+        // Participation too low to take any shares -> no fill (never fabricate
+        // a 1-share fill just because the factor truncated to zero).
+        if (take <= 0) continue;
         take = std::min<int64_t>(take, r.remaining);
         r.remaining -= take;
 
@@ -53,7 +55,7 @@ void MatchingEngine::try_fill_resting(const MarketEvent& event, const FillCallba
         f.quantity = take;
         f.price_paise = r.price_paise;
         f.timestamp_us = event.snapshot.timestamp_us;
-        f.gross_notional_paise = take * r.price_paise;
+        f.gross_notional_paise = mul_money(take, r.price_paise);
         if (on_fill) on_fill(f);
 
         if (r.remaining <= 0) done.push_back(id);
@@ -97,7 +99,7 @@ void MatchingEngine::attempt_aggressive(const Order& order, const OrderBookSnaps
             f.quantity = take;
             f.price_paise = px;
             f.timestamp_us = ts_us;
-            f.gross_notional_paise = take * px;
+            f.gross_notional_paise = mul_money(take, px);
             if (on_fill) on_fill(f);
             need -= take;
         }

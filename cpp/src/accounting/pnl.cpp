@@ -14,9 +14,9 @@ RoundTripPnl compute_roundtrip_pnl(const Fill& entry, const Fill& exit,
 
     const bool long_leg = entry.side == Side::BUY;
     if (long_leg) {
-        p.gross_pnl_paise = p.quantity * (exit.price_paise - entry.price_paise);
+        p.gross_pnl_paise = mul_money(p.quantity, exit.price_paise - entry.price_paise);
     } else {
-        p.gross_pnl_paise = p.quantity * (entry.price_paise - exit.price_paise);
+        p.gross_pnl_paise = mul_money(p.quantity, entry.price_paise - exit.price_paise);
     }
 
     Trade te{entry.order_id, entry.symbol, entry.strategy, entry.side,

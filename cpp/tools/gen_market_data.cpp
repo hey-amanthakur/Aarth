@@ -77,9 +77,6 @@ int main(int argc, char** argv) {
     std::ofstream of(out);
     if (!of) { std::cerr << "cannot open " << out << "\n"; return 1; }
 
-    long double px_day0 = 0;  // unused variable guard
-    (void)px_day0;
-
     for (int d = 0; d < days; ++d) {
         for (int t = 0; t < ticks_per_day; ++t) {
             // Stagger instruments across the trading window 9:15-15:30.

@@ -10,6 +10,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+def rnd(x: float) -> int:
+    """Round a non-negative value to the nearest integer (half away from zero),
+    matching the C++ core's llround in paise."""
+    return int(x + 0.5)
+
+
 @dataclass
 class ChargeConfig:
     instrument: str
@@ -53,20 +59,20 @@ class ChargeConfig:
         c = {"brokerage": 0, "stt": 0, "exchange": 0, "sebi": 0,
              "stamp": 0, "gst": 0}
         if self.brokerage_type == "per_trade_min":
-            pct = int(turnover * self.brokerage_pct)
+            pct = rnd(turnover * self.brokerage_pct)
             c["brokerage"] = min(pct, self.brokerage_flat_paise)
         elif self.brokerage_type == "percentage":
-            c["brokerage"] = int(turnover * self.brokerage_pct)
+            c["brokerage"] = rnd(turnover * self.brokerage_pct)
         elif self.brokerage_type == "flat":
             c["brokerage"] = self.brokerage_flat_paise
 
         stt_rate = self.stt_sell_pct if side == "SELL" else self.stt_buy_pct
-        c["stt"] = int(turnover * stt_rate)
-        c["exchange"] = int(turnover * self.exchange_txn_pct)
-        c["sebi"] = int((turnover / 100.0 / 1e7) * self.sebi_per_crore_paise)
+        c["stt"] = rnd(turnover * stt_rate)
+        c["exchange"] = rnd(turnover * self.exchange_txn_pct)
+        c["sebi"] = rnd((turnover / 100.0 / 1e7) * self.sebi_per_crore_paise)
         stamp_rate = self.stamp_buy_pct if side == "BUY" else self.stamp_sell_pct
-        c["stamp"] = int(turnover * stamp_rate)
-        c["gst"] = int((c["brokerage"] + c["exchange"] + c["sebi"]) * self.gst_rate)
+        c["stamp"] = rnd(turnover * stamp_rate)
+        c["gst"] = rnd((c["brokerage"] + c["exchange"] + c["sebi"]) * self.gst_rate)
         c["total"] = sum(c[k] for k in ("brokerage", "stt", "exchange",
                                         "sebi", "stamp", "gst"))
         return c

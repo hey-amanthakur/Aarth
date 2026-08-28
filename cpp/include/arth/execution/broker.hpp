@@ -44,6 +44,10 @@ public:
     bool submit(Order& order, FillCallback on_fill);
     bool cancel(OrderId id);
 
+    // Record an execution against a tracked order (updates status / filled
+    // quantity and notifies the sink) so find() never returns stale state.
+    void on_fill(const Fill& fill);
+
     const Order* find(OrderId id) const;
     std::vector<Order> orders() const;
 

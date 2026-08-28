@@ -105,8 +105,7 @@ def main() -> int:
     # Overall confidence interval on the per-symbol net edge.
     edges = out["net_return"].to_numpy()
     if len(edges):
-        ci = conf_interval_trade_edge(
-            np.zeros_like(edges), -edges)  # repurpose: CI on net returns
+        ci = conf_interval_trade_edge(edges, np.zeros(len(edges)))  # CI on net returns
         ci["significant"] = bool(ci["ci_low"] > 0)
         print("\nNet-edge confidence: mean=%.4f [%.4f, %.4f] significant=%s"
               % (ci["mean"], ci["ci_low"], ci["ci_high"], ci["significant"]))

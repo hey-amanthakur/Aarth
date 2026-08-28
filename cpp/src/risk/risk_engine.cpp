@@ -6,7 +6,8 @@ namespace arth {
 
 RiskEngine::Verdict RiskEngine::approve_new_order(
     const Order& order, const Portfolio& portfolio, const MarketStateSnapshot& /*market*/,
-    double strategy_exposure_pct, double symbol_exposure_pct) const {
+    Money order_notional_paise, double strategy_exposure_pct,
+    double symbol_exposure_pct) const {
     if (killed()) return {false, "KILL SWITCH TRIPPED"};
     if (order.quantity <= 0) return {false, "non-positive quantity"};
     if (order.quantity > limits_.max_order_size_shares) {
@@ -28,7 +29,7 @@ RiskEngine::Verdict RiskEngine::approve_new_order(
     if (std::llabs(new_pos) > limits_.max_position_per_symbol) {
         return {false, "symbol position limit exceeded"};
     }
-    const Money notional = order.quantity * (order.limit_price_paise > 0 ? order.limit_price_paise : 0);
+    const Money notional = order_notional_paise;
     if (limits_.max_order_notional_paise > 0 && notional > limits_.max_order_notional_paise) {
         return {false, "order notional exceeds max_order_notional"};
     }
@@ -44,20 +45,22 @@ RiskEngine::Verdict RiskEngine::approve_new_order(
 RiskEngine::Verdict RiskEngine::approve_market(const std::string& symbol, Money price_paise,
                                               int64_t ts_us,
                                               const MarketStateSnapshot& market) const {
+    // Feed liveness: no quote observed for this symbol within the timeout.
     auto lit = market.last_ts_us.find(symbol);
-    if (lit != market.last_ts_us.end() && limits_.stale_data_timeout_ms > 0) {
-        if (ts_us - lit->second > limits_.stale_data_timeout_ms * 1000) {
-            return {false, "stale market data"};
-        }
+    if (lit != market.last_ts_us.end() && limits_.stale_data_timeout_ms > 0 &&
+        ts_us - lit->second > limits_.stale_data_timeout_ms * 1000) {
+        return {false, "stale market data"};
     }
-    auto pit = market.last_price_paise.find(symbol);
-    auto prev = market.prev_price_paise.find(symbol);
-    if (pit != market.last_price_paise.end() && pit->second > 0) {
-        const double jump = std::fabs(price_paise - pit->second) * 100.0 / pit->second;
+    // Absurd tick jump: current price vs the previous quote.
+    auto last = market.last_price_paise.find(symbol);
+    if (last != market.last_price_paise.end() && last->second > 0) {
+        const double jump = std::fabs(price_paise - last->second) * 100.0 / last->second;
         if (jump > limits_.max_tick_jump_pct) return {false, "absurd tick jump"};
     }
-    if (prev != market.prev_price_paise.end() && prev->second > 0) {
-        const double day_move = std::fabs(pit->second - prev->second) * 100.0 / prev->second;
+    // Intraday volatility: current price vs the intraday-move baseline.
+    auto open = market.prev_price_paise.find(symbol);
+    if (open != market.prev_price_paise.end() && open->second > 0) {
+        const double day_move = std::fabs(price_paise - open->second) * 100.0 / open->second;
         if (day_move > limits_.volatility_limit_pct) return {false, "max intraday volatility"};
     }
     return {true, "ok"};

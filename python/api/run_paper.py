@@ -20,6 +20,12 @@ from api.broker import MockBroker, Order, SideBuy, SideSell
 
 
 def load_market(path: Path) -> list[dict]:
+    """Read one market event per input line.
+
+    The authoritative executed price is the trade print (`p`); when absent, fall
+    back to the top-of-book mid. Produces exactly one event per NDJSON line so
+    downstream timing/latency is not inflated by duplicate rows.
+    """
     rows = []
     with path.open() as fh:
         for line in fh:
@@ -27,12 +33,12 @@ def load_market(path: Path) -> list[dict]:
             if not line or line[0] != "{":
                 continue
             rec = json.loads(line)
-            b, a = rec["b"][0][0], rec["a"][0][0]
-            rows.append({"ts": rec["ts"], "symbol": rec["sym"],
-                         "mid": (b + a) // 2})
             if "p" in rec:
-                rows.append({"ts": rec["ts"], "symbol": rec["sym"],
-                             "mid": int(rec["p"])})
+                mid = int(rec["p"])
+            else:
+                b, a = rec["b"][0][0], rec["a"][0][0]
+                mid = (b + a) // 2
+            rows.append({"ts": rec["ts"], "symbol": rec["sym"], "mid": mid})
     rows.sort(key=lambda r: r["ts"])
     return rows
 

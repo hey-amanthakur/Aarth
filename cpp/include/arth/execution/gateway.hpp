@@ -28,17 +28,25 @@ public:
     const std::string& last_rejection() const override { return last_reason_; }
 
     // Feed the gateway with live/current quotes so it can price gates.
+    //
+    // Market-state bookkeeping used by the risk guards:
+    //   last_ts_us   --- time of the baseline reference for feed-liveness
+    //                    (set on the first observation; used to detect stale data)
+    //   last_price   --- the current price
+    //   prev_price   --- the previous observation (intraday-move baseline)
     void set_snapshot(const std::string& symbol, const OrderBookSnapshot& snap) {
         books_[symbol] = snap;
-        mkt_state_.last_ts_us[symbol] = snap.timestamp_us;
-        mkt_state_.last_price_paise[symbol] = snap.mid();
-        if (mkt_state_.prev_price_paise.find(symbol) == mkt_state_.prev_price_paise.end() ||
-            mkt_state_.last_price_paise[symbol] != 0) {
-            mkt_state_.prev_price_paise[symbol] = mkt_state_.last_price_paise[symbol];
+        // Roll the previous current price into the intraday-move baseline.
+        auto it = mkt_state_.last_price_paise.find(symbol);
+        if (it != mkt_state_.last_price_paise.end() && it->second != 0) {
+            mkt_state_.prev_price_paise[symbol] = it->second;
         }
+        mkt_state_.last_price_paise[symbol] = snap.mid();
+        // Record the reference time once so a later feed gap can be detected.
+        mkt_state_.last_ts_us.emplace(symbol, snap.timestamp_us);
     }
 
-    void on_fill(const Fill& fill);
+    void on_fill(const Fill& fill, Money realized_pnl_paise);
 
     bool killed() const { return risk_.killed(); }
     void set_killed(bool k) { risk_.set_kill(k); }

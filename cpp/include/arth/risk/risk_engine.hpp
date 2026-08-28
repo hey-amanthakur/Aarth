@@ -44,8 +44,12 @@ public:
         std::string reason;
     };
 
+    // order_notional_paise is the true notional of the order (quantity * price;
+    // for MARKET orders the caller supplies quantity * mid). Passing it in
+    // explicitly avoids the MARKET-order limit-price==0 notional bypass.
     Verdict approve_new_order(const Order& order, const Portfolio& portfolio,
                               const MarketStateSnapshot& market,
+                              Money order_notional_paise,
                               double strategy_exposure_pct,
                               double symbol_exposure_pct) const;
     Verdict approve_market(const std::string& symbol, Money price_paise, int64_t ts_us,
@@ -61,7 +65,8 @@ public:
     void arm_kill_file(std::filesystem::path p) { kill_file_path_ = std::move(p); }
 
     Money realized_today_paise() const { return realized_today_paise_; }
-    Money drawdown_pct() const { return peak_capital_ > 0 ? (peak_capital_ - equity_) * 100.0 / peak_capital_ : 0.0; }
+    // Drawdown as a percentage (0..100), NOT a paise amount.
+    double drawdown_pct() const { return peak_capital_ > 0 ? (peak_capital_ - equity_) * 100.0 / peak_capital_ : 0.0; }
     Money equity_paise() const { return equity_; }
     int rejected_count() const { return rejected_count_; }
     size_t orders_submitted() const { return orders_submitted_; }

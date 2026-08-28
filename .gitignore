@@ -14,6 +14,9 @@ data/live/*
 !data/backtests/.gitkeep
 !data/live/.gitkeep
 
+# python runtime output (paper engine snapshots)
+python/data/
+
 # python
 __pycache__/
 *.pyc

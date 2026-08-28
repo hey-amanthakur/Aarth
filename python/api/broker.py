@@ -5,12 +5,11 @@ path can share strategy/risk code. They are NOT on the latency-critical path.
 """
 from __future__ import annotations
 
-import asyncio
 import itertools
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Callable, Optional
+from typing import Callable
 
 SideBuy = "BUY"
 SideSell = "SELL"

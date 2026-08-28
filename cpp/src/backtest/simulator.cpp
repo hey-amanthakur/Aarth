@@ -187,7 +187,8 @@ struct Simulator::Impl {
 
 RiskLimits Simulator::Impl::make_risk_limits(const BacktestParams& p) {
     RiskLimits r;
-    // Read optional risk limits from a JSON config if provided.
+    // Read risk limits from the JSON config when provided; otherwise fall back
+    // to the (conservative) struct defaults. No silent override is applied.
     if (!p.risk_config_path.empty()) {
         std::ifstream in(p.risk_config_path);
         if (in) {
@@ -196,7 +197,6 @@ RiskLimits Simulator::Impl::make_risk_limits(const BacktestParams& p) {
             r = risk_limits_from_json(j);
         }
     }
-    r.max_position_per_symbol = std::max<int64_t>(r.max_position_per_symbol, 5000);
     return r;
 }
 
@@ -247,34 +247,44 @@ void Simulator::Impl::on_order_update(const Order& o) {
 }
 
 void Simulator::Impl::account_fill(const Fill& f, Money ref_mid) {
+    // Backfill the strategy name (resting fills arrive with an empty tag).
+    Fill resolved = f;
+    if (resolved.strategy.empty() && oms) {
+        const Order* o = oms->find(f.order_id);
+        if (o) resolved.strategy = o->strategy;
+    }
+    // Keep the OMS's stored order status / filled quantity accurate.
+    if (oms) oms->on_fill(resolved);
+
     Trade t;
-    t.order_id = f.order_id;
-    t.symbol = f.symbol;
-    t.strategy = f.strategy;
-    t.side = f.side;
-    t.quantity = f.quantity;
-    t.price_paise = f.price_paise;
-    t.turnover_paise = f.quantity * f.price_paise;
-    t.timestamp_us = f.timestamp_us;
+    t.order_id = resolved.order_id;
+    t.symbol = resolved.symbol;
+    t.strategy = resolved.strategy;
+    t.side = resolved.side;
+    t.quantity = resolved.quantity;
+    t.price_paise = resolved.price_paise;
+    t.turnover_paise = mul_money(resolved.quantity, resolved.price_paise);
+    t.timestamp_us = resolved.timestamp_us;
 
     const CostBreakdown cost = cost_model->calculate(t);
-    const Money slip = f.quantity * std::llabs(f.price_paise - ref_mid);
+    const Money slip = mul_money(resolved.quantity,
+                                 std::llabs(resolved.price_paise - ref_mid));
 
     cost_total += cost;
     slip_total += slip;
 
-    portfolio.apply_fill(f);
-    if (strategy) strategy->onFill(f);
+    portfolio.apply_fill(resolved);
+    if (strategy) strategy->onFill(resolved);
     report_.orders_filled++;
 
     // Per-fill accounting record: answer to "why did this become that".
-    json rec = to_json(f);
+    json rec = to_json(resolved);
     rec["reference_mid"] = to_rupees(ref_mid);
     rec["slippage"] = to_rupees(slip);
     rec["costs"] = to_json(cost);
     fills_json_.push_back(std::move(rec));
 
-    fifo_roundtrip(f, cost);
+    fifo_roundtrip(resolved, cost);
 }
 
 void Simulator::Impl::fifo_roundtrip(const Fill& f, const CostBreakdown& fill_cost) {
@@ -293,9 +303,9 @@ void Simulator::Impl::fifo_roundtrip(const Fill& f, const CostBreakdown& fill_co
 
         Money gross;
         if (closes_long) {
-            gross = take * (f.price_paise - leg.px);
+            gross = mul_money(take, f.price_paise - leg.px);
         } else {
-            gross = take * (leg.px - f.price_paise);
+            gross = mul_money(take, leg.px - f.price_paise);
         }
         const Money entry_share = static_cast<Money>(std::llround(
             static_cast<long double>(leg.cost.total_paise()) * entry_ratio));
@@ -303,11 +313,11 @@ void Simulator::Impl::fifo_roundtrip(const Fill& f, const CostBreakdown& fill_co
             static_cast<long double>(fill_cost.total_paise()) * exit_ratio));
         const Money net_trade = gross - entry_share - exit_share;
 
-        const double slip_share = 0.0;
-        (void)slip_share;
-
         gross_total += gross;
         daily_net[day] += net_trade;
+        // Realized net for this closed leg feeds the risk engine so the
+        // max-daily-loss / max-drawdown guards can arm from real P&L.
+        risk.on_fill(f, net_trade);
 
         json rt;
         rt["symbol"] = f.symbol;

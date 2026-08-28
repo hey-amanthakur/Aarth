@@ -48,11 +48,11 @@ struct StrategyConfig {
             for (const auto& sym : s.at("symbols")) c.symbols.push_back(sym.get<std::string>());
         }
         c.params = s.value("params", json::object());
-    #if 0
-        if (c.params.contains("risk_buffer_paise")) {
+        // Optional per-strategy risk buffer (in paise) that the edge-cost gate
+        // must clear on top of the platform-wide default.
+        if (c.params.is_object() && c.params.contains("risk_buffer_paise")) {
             c.risk_buffer_paise = c.params.at("risk_buffer_paise").get<Money>();
         }
-    #endif
         return c;
     }
 
