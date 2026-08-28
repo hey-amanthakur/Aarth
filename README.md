@@ -317,6 +317,8 @@ All three tiers verified green before every release.
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — deep dive into the engine's
   execution path, money model, and design decisions.
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) — prioritized future scope (live
+  brokers, live feeds, DB persistence, strategy breadth, compliance).
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to build, test, and submit changes.
 - [`CHANGELOG.md`](CHANGELOG.md) — release history.
 - [`SECURITY.md`](SECURITY.md) — reporting vulnerabilities.
